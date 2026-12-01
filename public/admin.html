@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>系統管理後台 - Admin Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+  <nav class="bg-slate-900 text-white px-6 py-4 flex justify-between items-center">
+    <h1 class="font-bold text-lg">⚙️ LogiTrack 系統管理與稽核後台</h1>
+    <button onclick="localStorage.clear(); window.location.href='/index.html'" class="bg-red-500 px-3 py-1 rounded text-sm">登出</button>
+  </nav>
+
+  <div class="max-w-5xl mx-auto p-6 space-y-6">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4" id="statsGrid"></div>
+    
+    <div class="bg-white p-5 rounded-xl shadow-sm">
+      <h2 class="font-bold text-slate-800 mb-3">📜 系統全量訂單與簽收憑證檢視</h2>
+      <div id="adminList" class="space-y-3 text-sm"></div>
+    </div>
+  </div>
+
+  <script>
+    async function loadAdminData() {
+      const res = await fetch('/api/orders');
+      const orders = await res.json();
+
+      const total = orders.length;
+      const inWarehouse = orders.filter(o => o.status === 'In_Warehouse').length;
+      const inTransit = orders.filter(o => o.status === 'In_Transit').length;
+      const delivered = orders.filter(o => o.status === 'Delivered').length;
+
+      document.getElementById('statsGrid').innerHTML = `
+        <div class="bg-white p-4 rounded-xl shadow-sm"><div class="text-xs text-slate-500">總訂單數</div><div class="text-2xl font-bold">${total}</div></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm"><div class="text-xs text-slate-500">在倉待派</div><div class="text-2xl font-bold text-indigo-600">${inWarehouse}</div></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm"><div class="text-xs text-slate-500">派送中</div><div class="text-2xl font-bold text-amber-600">${inTransit}</div></div>
+        <div class="bg-white p-4 rounded-xl shadow-sm"><div class="text-xs text-slate-500">已簽收完成</div><div class="text-2xl font-bold text-emerald-600">${delivered}</div></div>
+      `;
+
+      document.getElementById('adminList').innerHTML = orders.map(o => `
+        <div class="border rounded-lg p-3 flex justify-between items-center">
+          <div>
+            <span class="font-bold text-blue-600">${o.trackingNumber}</span> — ${o.senderName} → ${o.receiverName}
+            <div class="text-xs text-slate-500">狀態：${o.status} | 貨架：${o.warehouseZone}</div>
+          </div>
+          ${o.podSignature ? `<img src="${o.podSignature}" alt="POD" class="h-12 border rounded bg-slate-50" title="收件人簽名憑證" />` : '<span class="text-xs text-slate-400">尚無簽名</span>'}
+        </div>
+      `).join('');
+    }
+    loadAdminData();
+  </script>
+</body>
+</html>

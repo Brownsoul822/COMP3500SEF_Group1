@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>營運控制中心 - Operations Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+
+  <nav class="bg-slate-800 text-white px-6 py-4 flex justify-between items-center">
+    <h1 class="font-bold text-lg">🚚 LogiTrack 營運控制中心</h1>
+    <div class="flex items-center gap-4 text-sm">
+      <span id="welcomeUser"></span>
+      <button onclick="logout()" class="bg-red-500 px-3 py-1 rounded hover:bg-red-600">登出</button>
+    </div>
+  </nav>
+
+  <div class="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    
+    <!-- 左側：建立新物流訂單 -->
+    <div class="bg-white p-5 rounded-xl shadow-sm h-fit">
+      <h2 class="font-bold text-slate-800 mb-4 border-b pb-2">➕ 建立新出貨訂單</h2>
+      <form onsubmit="createOrder(event)" class="space-y-3 text-sm">
+        <div>
+          <label class="block text-slate-600">寄件人名稱</label>
+          <input id="senderName" required class="w-full border rounded px-3 py-2 mt-1" placeholder="例如：觀塘電子公司" />
+        </div>
+        <div>
+          <label class="block text-slate-600">收件人名稱</label>
+          <input id="receiverName" required class="w-full border rounded px-3 py-2 mt-1" placeholder="例如：李小姐" />
+        </div>
+        <div>
+          <label class="block text-slate-600">派送地址</label>
+          <input id="destinationAddress" required class="w-full border rounded px-3 py-2 mt-1" placeholder="九龍灣宏開道 16 號" />
+        </div>
+        <div>
+          <label class="block text-slate-600">包裹重量 (kg)</label>
+          <input id="weightKg" type="number" step="0.1" required class="w-full border rounded px-3 py-2 mt-1" placeholder="2.5" />
+        </div>
+        <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700">生成追蹤單號</button>
+      </form>
+    </div>
+
+    <!-- 右側：所有訂單與指派司機 -->
+    <div class="lg:col-span-2 bg-white p-5 rounded-xl shadow-sm">
+      <div class="flex justify-between items-center mb-4 border-b pb-2">
+        <h2 class="font-bold text-slate-800">📋 即時訂單總覽與調度</h2>
+        <button onclick="loadOrders()" class="text-xs bg-slate-200 px-3 py-1 rounded hover:bg-slate-300">重新整理</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="border-b text-slate-500">
+              <th class="py-2">追蹤單號</th>
+              <th class="py-2">收件人 / 地址</th>
+              <th class="py-2">狀態</th>
+              <th class="py-2">貨架區</th>
+              <th class="py-2">調度操作</th>
+            </tr>
+          </thead>
+          <tbody id="ordersTable" class="divide-y"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    document.getElementById('welcomeUser').textContent = `操作員：${localStorage.getItem('userName') || 'Staff'}`;
+    let driverList = [];
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = '/index.html';
+    }
+
+    async function fetchDrivers() {
+      const res = await fetch('/api/auth/drivers');
+      if (res.ok) driverList = await res.json();
+    }
+
+    async function createOrder(e) {
+      e.preventDefault();
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          senderName: document.getElementById('senderName').value,
+          receiverName: document.getElementById('receiverName').value,
+          destinationAddress: document.getElementById('destinationAddress').value,
+          weightKg: parseFloat(document.getElementById('weightKg').value)
+        })
+      });
+      if (res.ok) {
+        const order = await res.json();
+        alert(`訂單已存入 MongoDB！追蹤單號：${order.trackingNumber}`);
+        e.target.reset();
+        loadOrders();
+      }
+    }
+
+    async function assignDriver(trackingNumber) {
+      const selectEl = document.getElementById(`driver-select-${trackingNumber}`);
+      const driverId = selectEl ? selectEl.value : '';
+      if (!driverId) return alert('請先選擇一位司機！');
+
+      const res = await fetch('/api/driver/assign', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackingNumber, driverId })
+      });
+      if (res.ok) {
+        alert('已成功派車並寫入資料庫！');
+        loadOrders();
+      } else {
+        const err = await res.json();
+        alert('指派失敗：' + err.error);
+      }
+    }
+
+    async function loadOrders() {
+      await fetchDrivers();
+      const res = await fetch('/api/orders');
+      const orders = await res.json();
+      const tbody = document.getElementById('ordersTable');
+
+      const driverOptions = driverList.map(d => `<option value="${d._id}">${d.name}</option>`).join('');
+
+      tbody.innerHTML = orders.map(o => `
+        <tr>
+          <td class="py-3 font-bold text-blue-600">${o.trackingNumber}</td>
+          <td class="py-3">
+            <div class="font-medium">${o.receiverName}</div>
+            <div class="text-xs text-slate-500">${o.destinationAddress}</div>
+          </td>
+          <td class="py-3">
+            <span class="px-2 py-1 text-xs rounded-full bg-slate-100 font-semibold">${o.status}</span>
+          </td>
+          <td class="py-3 text-xs text-slate-600">${o.warehouseZone}</td>
+          <td class="py-3">
+            ${o.status === 'In_Warehouse' 
+              ? `<div class="flex gap-1">
+                   <select id="driver-select-${o.trackingNumber}" class="border rounded text-xs px-1 py-1">
+                     ${driverOptions || '<option value="">無可用司機</option>'}
+                   </select>
+                   <button onclick="assignDriver('${o.trackingNumber}')" class="bg-amber-500 text-white text-xs px-2 py-1 rounded hover:bg-amber-600">派車</button>
+                 </div>` 
+              : `<span class="text-xs text-slate-500">${o.assignedDriver ? '司機: ' + o.assignedDriver.name : '-'}</span>`
+            }
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    loadOrders();
+  </script>
+</body>
+</html>

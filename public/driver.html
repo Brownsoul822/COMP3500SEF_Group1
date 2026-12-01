@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>司機派送端 - Driver App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-200 min-h-screen flex justify-center">
+
+  <div class="w-full max-w-md bg-slate-50 min-h-screen shadow-lg flex flex-col">
+    <header class="bg-amber-600 text-white p-4 flex justify-between items-center">
+      <div>
+        <h1 class="font-bold text-base">🚛 司機派送任務</h1>
+        <p class="text-xs text-amber-100" id="driverName"></p>
+      </div>
+      <button onclick="logout()" class="text-xs bg-amber-800 px-3 py-1.5 rounded">登出</button>
+    </header>
+
+    <!-- 顯示 Driver ID 方便 Demo 時複製給營運端派車 -->
+    <div class="bg-amber-100 px-4 py-2 text-xs text-amber-900 flex justify-between items-center">
+      <span>我的司機 ID: <strong id="driverIdDisplay" class="font-mono select-all"></strong></span>
+      <button onclick="loadTasks()" class="underline font-bold">重新整理</button>
+    </div>
+
+    <main class="p-4 flex-1 space-y-4">
+      <div id="taskList" class="space-y-3"></div>
+    </main>
+  </div>
+
+  <!-- 電子簽收彈窗 (POD Modal) -->
+  <div id="signModal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4">
+      <h3 class="font-bold text-slate-800 text-base">✍️ 收件人電子簽收 (<span id="modalTracking"></span>)</h3>
+      <p class="text-xs text-slate-500">請收件人在下方白色區域內簽名確認：</p>
+      
+      <canvas id="sigCanvas" width="300" height="160" class="border-2 border-slate-300 rounded-lg bg-slate-50 w-full touch-none cursor-crosshair"></canvas>
+      
+      <div class="flex gap-2">
+        <button onclick="clearCanvas()" class="flex-1 bg-slate-200 text-slate-700 py-2 rounded-lg text-xs font-bold">清除重簽</button>
+        <button onclick="closeModal()" class="flex-1 bg-slate-200 text-slate-700 py-2 rounded-lg text-xs font-bold">取消</button>
+        <button onclick="submitDelivery()" class="flex-1 bg-emerald-600 text-white py-2 rounded-lg text-xs font-bold">確認送達</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const driverId = localStorage.getItem('userId');
+    document.getElementById('driverName').textContent = `司機：${localStorage.getItem('userName') || 'Driver'}`;
+    document.getElementById('driverIdDisplay').textContent = driverId || '未登入';
+
+    let currentTracking = '';
+    const canvas = document.getElementById('sigCanvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+
+    // 滑鼠與觸控簽名事件
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+    canvas.addEventListener('mousedown', e => { drawing = true; ctx.beginPath(); const p = getPos(e); ctx.moveTo(p.x, p.y); });
+    canvas.addEventListener('mousemove', e => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+    canvas.addEventListener('mouseup', () => drawing = false);
+    canvas.addEventListener('touchstart', e => { e.preventDefault(); drawing = true; ctx.beginPath(); const p = getPos(e); ctx.moveTo(p.x, p.y); });
+    canvas.addEventListener('touchmove', e => { e.preventDefault(); if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+    canvas.addEventListener('touchend', () => drawing = false);
+
+    function clearCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function openSignModal(trackingNumber) {
+      currentTracking = trackingNumber;
+      document.getElementById('modalTracking').textContent = trackingNumber;
+      clearCanvas();
+      document.getElementById('signModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('signModal').classList.add('hidden');
+    }
+
+    async function submitDelivery() {
+      const podSignature = canvas.toDataURL('image/png');
+      const res = await fetch(`/api/driver/deliver/${currentTracking}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ podSignature })
+      });
+      if (res.ok) {
+        alert(`單號 ${currentTracking} 已完成簽收送達！`);
+        closeModal();
+        loadTasks();
+      }
+    }
+
+    async function loadTasks() {
+      if (!driverId) return;
+      const res = await fetch(`/api/driver/tasks/${driverId}`);
+      const tasks = await res.json();
+      const container = document.getElementById('taskList');
+
+      if (tasks.length === 0) {
+        container.innerHTML = `<div class="text-center text-slate-400 text-sm py-10">目前沒有待派送的貨件任務</div>`;
+        return;
+      }
+
+      container.innerHTML = tasks.map(t => `
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-blue-600 text-sm">${t.trackingNumber}</span>
+            <span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-semibold">運送中</span>
+          </div>
+          <div class="text-sm font-bold text-slate-800">收件人：${t.receiverName}</div>
+          <div class="text-xs text-slate-600">📍 ${t.destinationAddress}</div>
+          <div class="text-xs text-slate-400">重量：${t.weightKg} kg</div>
+          <button onclick="openSignModal('${t.trackingNumber}')" class="w-full mt-2 bg-emerald-600 text-white py-2 rounded-lg text-xs font-bold hover:bg-emerald-700">
+            到達並進行電子簽收
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = '/index.html';
+    }
+
+    loadTasks();
+  </script>
+</body>
+</html>

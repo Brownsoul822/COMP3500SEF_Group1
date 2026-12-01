@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogiTrack 物流管理系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 min-h-screen flex flex-col items-center justify-center p-4">
+
+  <div class="max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+    
+    <!-- 左側：客戶公開查件 -->
+    <div class="bg-white p-6 rounded-xl shadow-md">
+      <h2 class="text-xl font-bold text-slate-800 mb-2">📦 貨件即時追蹤</h2>
+      <p class="text-sm text-slate-500 mb-4">輸入追蹤單號（預設示範單號：LOG-123456）</p>
+      
+      <div class="flex gap-2 mb-4">
+        <input id="trackInput" type="text" value="LOG-123456" class="flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <button type="button" onclick="trackOrder()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700">查詢</button>
+      </div>
+
+      <div id="trackResult" class="hidden border-t pt-4">
+        <div class="flex justify-between items-center mb-3">
+          <span id="resTrackingNum" class="font-bold text-blue-600"></span>
+          <span id="resStatus" class="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800 font-semibold"></span>
+        </div>
+        <p class="text-xs text-slate-600 mb-3" id="resRoute"></p>
+        <ul id="resLogs" class="space-y-2 text-xs border-l-2 border-blue-500 pl-3"></ul>
+      </div>
+    </div>
+
+    <!-- 右側：員工入口 -->
+    <div class="bg-white p-6 rounded-xl shadow-md">
+      <div class="flex gap-4 border-b pb-2 mb-4">
+        <button type="button" id="tabLogin" onclick="switchTab('login')" class="font-bold text-blue-600 border-b-2 border-blue-600 pb-1">員工登入</button>
+        <button type="button" id="tabRegister" onclick="switchTab('register')" class="font-medium text-slate-400 pb-1">建立測試帳號</button>
+      </div>
+
+      <!-- 登入表單 -->
+      <div id="loginForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-700">電子郵件</label>
+          <input id="loginEmail" type="email" value="driver@logistics.com" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700">密碼</label>
+          <input id="loginPassword" type="password" value="123" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+        </div>
+        <button type="button" onclick="handleLogin()" class="w-full bg-slate-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-slate-900">登入系統</button>
+      </div>
+
+      <!-- 註冊表單 -->
+      <div id="registerForm" class="space-y-3 hidden">
+        <div>
+          <label class="block text-xs font-medium text-slate-700">姓名</label>
+          <input id="regName" type="text" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" placeholder="陳大文" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700">電子郵件</label>
+          <input id="regEmail" type="email" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" placeholder="test@logistics.com" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700">密碼</label>
+          <input id="regPassword" type="password" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700">選擇角色入口</label>
+          <select id="regRole" class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
+            <option value="operations">營運調度員 (Operations Portal)</option>
+            <option value="warehouse">倉庫理貨員 (Warehouse App)</option>
+            <option value="driver">派送司機 (Driver App)</option>
+            <option value="admin">系統管理員 (Admin Portal)</option>
+          </select>
+        </div>
+        <button type="button" onclick="handleRegister()" class="w-full bg-emerald-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-emerald-700">建立帳號</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    function switchTab(tab) {
+      document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
+      document.getElementById('registerForm').classList.toggle('hidden', tab !== 'register');
+      document.getElementById('tabLogin').className = tab === 'login' ? 'font-bold text-blue-600 border-b-2 border-blue-600 pb-1' : 'font-medium text-slate-400 pb-1';
+      document.getElementById('tabRegister').className = tab === 'register' ? 'font-bold text-blue-600 border-b-2 border-blue-600 pb-1' : 'font-medium text-slate-400 pb-1';
+    }
+
+    async function handleRegister() {
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: document.getElementById('regName').value,
+            email: document.getElementById('regEmail').value,
+            password: document.getElementById('regPassword').value,
+            role: document.getElementById('regRole').value
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          alert('帳號建立成功！請切換至登入分頁登入。');
+          switchTab('login');
+        } else {
+          alert('建立失敗：' + (data.error || '未知錯誤'));
+        }
+      } catch (err) {
+        alert('連線後端失敗，請確認終端機伺服器已啟動且 routes 檔案已存檔：' + err.message);
+      }
+    }
+
+    async function handleLogin() {
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('loginEmail').value,
+            password: document.getElementById('loginPassword').value
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          localStorage.setItem('token', data.token);
+          localStorage.setItem('userId', data.userId);
+          localStorage.setItem('userName', data.name);
+          localStorage.setItem('role', data.role);
+
+          const routes = {
+            operations: '/operations.html',
+            warehouse: '/warehouse.html',
+            driver: '/driver.html',
+            admin: '/admin.html'
+          };
+          window.location.href = routes[data.role] || '/operations.html';
+        } else {
+          alert('登入失敗：' + (data.error || '帳號或密碼錯誤'));
+        }
+      } catch (err) {
+        alert('連線後端失敗，請確認伺服器與 routes 檔案是否已更新：' + err.message);
+      }
+    }
+
+    async function trackOrder() {
+      try {
+        const num = document.getElementById('trackInput').value.trim();
+        if (!num) return alert('請輸入追蹤單號');
+        const res = await fetch(`/api/orders/track/${num}`);
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || '查無此單號');
+
+        document.getElementById('trackResult').classList.remove('hidden');
+        document.getElementById('resTrackingNum').textContent = data.trackingNumber;
+        document.getElementById('resStatus').textContent = data.status;
+        document.getElementById('resRoute').textContent = `寄件人: ${data.senderName} → 收件人: ${data.receiverName} (${data.destinationAddress})`;
+        
+        const logsHtml = data.trackingLogs.map(log => `
+          <li>
+            <span class="font-semibold text-slate-700">[${log.status}] ${log.location}</span>
+            <p class="text-slate-500">${log.note} - ${new Date(log.timestamp).toLocaleString()}</p>
+          </li>
+        `).join('');
+        document.getElementById('resLogs').innerHTML = logsHtml;
+      } catch (err) {
+        alert('查詢失敗，請確認 orderRoutes.js 是否已存檔：' + err.message);
+      }
+    }
+  </script>
+</body>
+</html>

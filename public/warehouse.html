@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>倉庫行動端 - Warehouse App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-200 min-h-screen flex justify-center">
+
+  <!-- 手機 App 外框限制 -->
+  <div class="w-full max-w-md bg-white min-h-screen shadow-lg flex flex-col">
+    <header class="bg-indigo-700 text-white p-4 flex justify-between items-center">
+      <div>
+        <h1 class="font-bold text-base">🏭 倉庫掃描系統</h1>
+        <p class="text-xs text-indigo-200" id="staffInfo">理貨員</p>
+      </div>
+      <button onclick="logout()" class="text-xs bg-indigo-900 px-3 py-1.5 rounded">登出</button>
+    </header>
+
+    <main class="p-5 flex-1 space-y-5">
+      <!-- 模擬掃描框 -->
+      <div class="border-2 border-dashed border-indigo-400 bg-indigo-50 rounded-xl p-6 text-center">
+        <div class="text-4xl mb-2">📷</div>
+        <p class="text-sm font-semibold text-indigo-900">掃描包裹條碼 / QR Code</p>
+        <p class="text-xs text-indigo-600 mt-1">請在下方輸入或貼上追蹤單號模擬掃描</p>
+      </div>
+
+      <form onsubmit="scanInOrder(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700">追蹤單號 (Tracking Number)</label>
+          <input id="scanTrackingNum" type="text" required placeholder="例如：LOG-123456" 
+                 class="w-full border-2 border-slate-300 rounded-lg px-3 py-2.5 text-base font-mono mt-1 focus:border-indigo-600 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700">分配存放貨架區 (Warehouse Zone)</label>
+          <select id="warehouseZone" class="w-full border-2 border-slate-300 rounded-lg px-3 py-2.5 text-sm mt-1">
+            <option value="Zone-A1 (九龍區快件)">Zone-A1 (九龍區快件)</option>
+            <option value="Zone-B2 (港島區快件)">Zone-B2 (港島區快件)</option>
+            <option value="Zone-C3 (新界區大件)">Zone-C3 (新界區大件)</option>
+          </select>
+        </div>
+
+        <button type="submit" class="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold text-sm shadow hover:bg-indigo-700">
+          確認掃描入庫 (Scan In)
+        </button>
+      </form>
+
+      <!-- 最近入庫紀錄提示 -->
+      <div id="scanResult" class="hidden bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs text-emerald-800"></div>
+    </main>
+  </div>
+
+  <script>
+    document.getElementById('staffInfo').textContent = `理貨員：${localStorage.getItem('userName') || 'Warehouse Staff'}`;
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = '/index.html';
+    }
+
+    async function scanInOrder(e) {
+      e.preventDefault();
+      const trackingNumber = document.getElementById('scanTrackingNum').value.trim();
+      const warehouseZone = document.getElementById('warehouseZone').value;
+
+      const res = await fetch('/api/warehouse/scan-in', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackingNumber, warehouseZone })
+      });
+      const data = await res.json();
+
+      const resultBox = document.getElementById('scanResult');
+      resultBox.classList.remove('hidden');
+      if (res.ok) {
+        resultBox.className = 'bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs text-emerald-800';
+        resultBox.innerHTML = `✅ <strong>${trackingNumber}</strong> 已成功入庫並放置於 <strong>${warehouseZone}</strong>！營運中心現在可以指派司機。`;
+        document.getElementById('scanTrackingNum').value = '';
+      } else {
+        resultBox.className = 'bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-800';
+        resultBox.textContent = `❌ 錯誤：${data.error}`;
+      }
+    }
+  </script>
+</body>
+</html>
