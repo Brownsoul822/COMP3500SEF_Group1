@@ -1,24 +1,31 @@
 const express = require('express');
 const router = express.Router();
 const Order = require('../models/Order');
+const { verifyToken, requireRole } = require('../middleware/auth');
 
-// 倉庫掃描入庫
-router.put('/scan-in', async (req, res) => {
+// Warehouse: scan in and start processing timer (persists packingReadyAt)
+router.put('/process/:trackingNumber', verifyToken, requireRole('warehouse', 'admin'), async (req, res) => {
   try {
-    const { trackingNumber, warehouseZone } = req.body;
-    const order = await Order.findOne({ trackingNumber });
-    if (!order) return res.status(404).json({ error: '無效的追蹤單號' });
+    const { warehouseZone, prepMinutes } = req.body;
+    const order = await Order.findOne({ trackingNumber: req.params.trackingNumber });
+    if (!order) return res.status(404).json({ error: 'Shipment not found.' });
 
-    order.status = 'In_Warehouse';
+    if (!['Approved', 'Processing'].includes(order.status)) {
+      return res.status(400).json({ error: 'Shipment must be Approved by Operations before warehouse processing.' });
+    }
+
+    const minutes = prepMinutes !== undefined ? Number(prepMinutes) : 15;
+    order.status = 'Processing';
     order.warehouseZone = warehouseZone || 'Zone-A1';
+    order.packingReadyAt = new Date(Date.now() + minutes * 60 * 1000);
     order.trackingLogs.push({
-      status: 'In_Warehouse',
+      status: 'Processing',
       location: `Warehouse (${order.warehouseZone})`,
-      note: '包裹已掃描入庫並完成分揀'
+      note: `Parcel scanned into ${order.warehouseZone}. Packing started.`
     });
 
     await order.save();
-    res.json({ message: '入庫成功', order });
+    res.json(order);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

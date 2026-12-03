@@ -1,172 +1,608 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LogiTrack 物流管理系統</title>
+  <title>LogiTrack — Group 1 · Hong Kong</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background-color: #F5F4F0; color: #1A2421; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .bg-forest { background-color: #142926; }
+    .text-forest { color: #142926; }
+    .card-surface { background-color: #FAF9F6; border: 1px solid #E3E0D8; }
+  </style>
 </head>
-<body class="bg-slate-100 min-h-screen flex flex-col items-center justify-center p-4">
+<body class="min-h-screen flex flex-col">
 
-  <div class="max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-6">
-    
-    <!-- 左側：客戶公開查件 -->
-    <div class="bg-white p-6 rounded-xl shadow-md">
-      <h2 class="text-xl font-bold text-slate-800 mb-2">📦 貨件即時追蹤</h2>
-      <p class="text-sm text-slate-500 mb-4">輸入追蹤單號（預設示範單號：LOG-123456）</p>
-      
-      <div class="flex gap-2 mb-4">
-        <input id="trackInput" type="text" value="LOG-123456" class="flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-        <button type="button" onclick="trackOrder()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700">查詢</button>
+  <!-- Top Navigation Bar -->
+  <header class="bg-forest text-white px-6 py-4 flex items-center justify-between shadow-sm">
+    <div class="flex items-center gap-2.5">
+      <span class="inline-block w-3 h-3 bg-amber-400 rotate-45"></span>
+      <span class="text-xl font-bold tracking-tight">LogiTrack</span>
+    </div>
+    <div class="flex items-center gap-4 text-sm">
+      <span id="currentUserBadge" class="text-emerald-200 hidden sm:inline"></span>
+      <button onclick="openAuthModal()" class="bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg text-xs font-medium transition">
+        Account / Sign In
+      </button>
+      <span class="text-slate-300 font-medium">Group 1 · Hong Kong</span>
+    </div>
+  </header>
+
+  <!-- Main Workspace Container -->
+  <div class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 md:grid-cols-12 gap-8 flex-1">
+
+    <!-- Left Sidebar -->
+    <aside class="md:col-span-3 space-y-6">
+      <div>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">Workspace</h2>
+        <div class="space-y-2" id="roleButtons">
+          <button onclick="switchDemoRole('customer')" data-role="customer" class="role-btn w-full text-left px-4 py-2.5 rounded-lg border text-sm font-medium transition">Customer</button>
+          <button onclick="switchDemoRole('operations')" data-role="operations" class="role-btn w-full text-left px-4 py-2.5 rounded-lg border text-sm font-medium transition">Operations</button>
+          <button onclick="switchDemoRole('warehouse')" data-role="warehouse" class="role-btn w-full text-left px-4 py-2.5 rounded-lg border text-sm font-medium transition">Warehouse</button>
+          <button onclick="switchDemoRole('driver')" data-role="driver" class="role-btn w-full text-left px-4 py-2.5 rounded-lg border text-sm font-medium transition">Driver</button>
+          <button onclick="switchDemoRole('admin')" data-role="admin" class="role-btn w-full text-left px-4 py-2.5 rounded-lg border text-sm font-medium transition">Admin</button>
+        </div>
+        <p class="text-xs text-slate-500 mt-3 leading-relaxed">
+          Teacher demo · Choose a role. Live shipments are persisted in MongoDB Atlas.
+        </p>
       </div>
 
-      <div id="trackResult" class="hidden border-t pt-4">
-        <div class="flex justify-between items-center mb-3">
-          <span id="resTrackingNum" class="font-bold text-blue-600"></span>
-          <span id="resStatus" class="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800 font-semibold"></span>
+      <!-- Public Parcel Tracking Box -->
+      <div class="pt-4 border-t border-stone-300">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">Track a shipment</h3>
+        <input id="trackInput" type="text" placeholder="Tracking number"
+          class="w-full bg-white border border-stone-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:border-teal-800" />
+        <button onclick="trackShipment()"
+          class="w-full bg-white hover:bg-stone-100 border border-stone-300 text-slate-800 font-medium py-2 rounded-lg text-sm transition">
+          Track parcel
+        </button>
+      </div>
+    </aside>
+
+    <!-- Right Content Area -->
+    <main class="md:col-span-9 space-y-5">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h1 id="workspaceTitle" class="text-3xl font-bold tracking-tight text-slate-900">Operations shipments</h1>
+          <p class="text-sm text-slate-600 mt-1">
+            Available inventory · <span id="inventoryCount" class="font-bold text-slate-900">-- kits</span>
+          </p>
         </div>
-        <p class="text-xs text-slate-600 mb-3" id="resRoute"></p>
-        <ul id="resLogs" class="space-y-2 text-xs border-l-2 border-blue-500 pl-3"></ul>
+        <button onclick="refreshAll()" class="text-xs px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100">
+          Refresh
+        </button>
+      </div>
+
+      <!-- Public Tracking Result Banner (Hidden until searched) -->
+      <div id="publicTrackPanel" class="hidden card-surface rounded-xl p-5 shadow-sm border-l-4 border-l-teal-800">
+        <div class="flex justify-between items-start mb-2">
+          <div>
+            <span class="text-xs uppercase font-semibold text-teal-800">Public Tracking View (Sanitized)</span>
+            <h3 id="pubTrackId" class="text-lg font-bold text-slate-900"></h3>
+            <p id="pubTrackMeta" class="text-sm text-slate-600"></p>
+          </div>
+          <button onclick="document.getElementById('publicTrackPanel').classList.add('hidden')" class="text-xs text-slate-500 hover:text-slate-800">Close</button>
+        </div>
+        <div id="pubTrackBar" class="my-4"></div>
+        <ul id="pubTrackLogs" class="space-y-2 text-xs text-slate-700"></ul>
+      </div>
+
+      <!-- Collapsible Create Shipment Card (Shown for Customer & Operations) -->
+      <div id="createShipmentSection" class="card-surface rounded-xl shadow-sm overflow-hidden">
+        <button type="button" onclick="toggleCreateForm()" class="w-full px-5 py-4 text-left font-semibold text-sm flex items-center gap-2 hover:bg-stone-100/70 transition">
+          <span id="createCaret">▸</span> Create shipment
+        </button>
+        <form id="createShipmentForm" onsubmit="submitShipment(event)" class="hidden px-5 pb-5 pt-2 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Recipient Name</label>
+            <input id="recName" type="text" required placeholder="e.g. Chan Tai Man" class="w-full bg-white border border-stone-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Recipient Phone</label>
+            <input id="recPhone" type="text" required placeholder="e.g. +852 9123 4567" class="w-full bg-white border border-stone-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Hong Kong District (18 Districts)</label>
+            <select id="recDistrict" class="w-full bg-white border border-stone-300 rounded-lg px-3 py-2">
+              <option>Central and Western</option><option>Wan Chai</option><option>Eastern</option><option>Southern</option>
+              <option>Yau Tsim Mong</option><option>Sham Shui Po</option><option>Kowloon City</option><option>Wong Tai Sin</option>
+              <option selected>Kwun Tong</option><option>Kwai Tsing</option><option>Tsuen Wan</option><option>Tuen Mun</option>
+              <option>Yuen Long</option><option>North</option><option>Tai Po</option><option>Sha Tin</option>
+              <option>Sai Kung</option><option>Islands</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Parcel Kit Quantity</label>
+            <input id="recQty" type="number" min="1" max="20" value="5" required class="w-full bg-white border border-stone-300 rounded-lg px-3 py-2" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-700 mb-1">Full Street Address</label>
+            <input id="recAddress" type="text" required placeholder="Building, Floor, Street" class="w-full bg-white border border-stone-300 rounded-lg px-3 py-2" />
+          </div>
+          <div class="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200">
+            <label class="flex items-center gap-2 text-xs text-slate-700">
+              <input id="simPayment" type="checkbox" checked class="rounded text-teal-800" />
+              Simulate Payment Approved (HK$50 / kit)
+            </label>
+            <button type="submit" class="bg-forest text-white px-5 py-2 rounded-lg text-sm font-medium hover:opacity-95">
+              Place Order & Reserve Stock
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Admin User Role Management Panel (Shown only for Admin) -->
+      <div id="adminUsersSection" class="hidden card-surface rounded-xl p-5 shadow-sm">
+        <h2 class="text-base font-bold text-slate-900 mb-3">Staff & Customer Role Assignment</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-stone-300 text-slate-600">
+              <tr>
+                <th class="py-2">Name</th>
+                <th class="py-2">Email</th>
+                <th class="py-2">Current Role</th>
+                <th class="py-2">Assign Role</th>
+              </tr>
+            </thead>
+            <tbody id="adminUsersTable" class="divide-y divide-stone-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Shipments List Container -->
+      <div id="shipmentsContainer" class="space-y-4"></div>
+    </main>
+  </div>
+
+  <!-- Login / Customer Register Modal -->
+  <div id="authModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+      <div class="flex justify-between items-center border-b pb-3 mb-4">
+        <h3 class="font-bold text-lg">Account Sign In / Customer Sign Up</h3>
+        <button onclick="closeAuthModal()" class="text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs font-medium text-slate-700">Name (for new customer registration)</label>
+          <input id="authName" type="text" placeholder="Alex Wong" class="w-full border rounded-lg px-3 py-2 mt-1" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700">Email</label>
+          <input id="authEmail" type="email" placeholder="customer@logistics.com" class="w-full border rounded-lg px-3 py-2 mt-1" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700">Password</label>
+          <input id="authPassword" type="password" placeholder="123" class="w-full border rounded-lg px-3 py-2 mt-1" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button onclick="handleAuth('login')" class="flex-1 bg-forest text-white py-2 rounded-lg font-medium">Sign In</button>
+          <button onclick="handleAuth('register')" class="flex-1 border border-stone-300 py-2 rounded-lg font-medium hover:bg-stone-50">Register Customer</button>
+        </div>
       </div>
     </div>
+  </div>
 
-    <!-- 右側：員工入口 -->
-    <div class="bg-white p-6 rounded-xl shadow-md">
-      <div class="flex gap-4 border-b pb-2 mb-4">
-        <button type="button" id="tabLogin" onclick="switchTab('login')" class="font-bold text-blue-600 border-b-2 border-blue-600 pb-1">員工登入</button>
-        <button type="button" id="tabRegister" onclick="switchTab('register')" class="font-medium text-slate-400 pb-1">建立測試帳號</button>
-      </div>
-
-      <!-- 登入表單 -->
-      <div id="loginForm" class="space-y-3">
-        <div>
-          <label class="block text-xs font-medium text-slate-700">電子郵件</label>
-          <input id="loginEmail" type="email" value="driver@logistics.com" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+  <!-- Electronic Signature Modal (Driver) -->
+  <div id="podModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+      <h3 class="font-bold text-lg mb-1">Electronic Proof of Delivery (POD)</h3>
+      <p id="podModalOrder" class="text-xs text-slate-500 mb-3"></p>
+      <canvas id="sigCanvas" width="380" height="150" class="border border-stone-300 rounded-lg bg-stone-50 w-full cursor-crosshair"></canvas>
+      <div class="flex justify-between mt-4">
+        <button onclick="clearCanvas()" class="text-xs px-3 py-2 border rounded-lg">Clear</button>
+        <div class="space-x-2">
+          <button onclick="closePodModal()" class="text-xs px-3 py-2 border rounded-lg">Cancel</button>
+          <button onclick="submitPod()" class="text-xs px-4 py-2 bg-forest text-white rounded-lg font-medium">Confirm Delivery</button>
         </div>
-        <div>
-          <label class="block text-xs font-medium text-slate-700">密碼</label>
-          <input id="loginPassword" type="password" value="123" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
-        </div>
-        <button type="button" onclick="handleLogin()" class="w-full bg-slate-800 text-white py-2 rounded-lg text-sm font-medium hover:bg-slate-900">登入系統</button>
-      </div>
-
-      <!-- 註冊表單 -->
-      <div id="registerForm" class="space-y-3 hidden">
-        <div>
-          <label class="block text-xs font-medium text-slate-700">姓名</label>
-          <input id="regName" type="text" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" placeholder="陳大文" />
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-slate-700">電子郵件</label>
-          <input id="regEmail" type="email" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" placeholder="test@logistics.com" />
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-slate-700">密碼</label>
-          <input id="regPassword" type="password" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-slate-700">選擇角色入口</label>
-          <select id="regRole" class="w-full border rounded-lg px-3 py-2 text-sm mt-1">
-            <option value="operations">營運調度員 (Operations Portal)</option>
-            <option value="warehouse">倉庫理貨員 (Warehouse App)</option>
-            <option value="driver">派送司機 (Driver App)</option>
-            <option value="admin">系統管理員 (Admin Portal)</option>
-          </select>
-        </div>
-        <button type="button" onclick="handleRegister()" class="w-full bg-emerald-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-emerald-700">建立帳號</button>
       </div>
     </div>
-
   </div>
 
   <script>
-    function switchTab(tab) {
-      document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
-      document.getElementById('registerForm').classList.toggle('hidden', tab !== 'register');
-      document.getElementById('tabLogin').className = tab === 'login' ? 'font-bold text-blue-600 border-b-2 border-blue-600 pb-1' : 'font-medium text-slate-400 pb-1';
-      document.getElementById('tabRegister').className = tab === 'register' ? 'font-bold text-blue-600 border-b-2 border-blue-600 pb-1' : 'font-medium text-slate-400 pb-1';
+    const STAGES = ['Pending', 'Approved', 'Processing', 'Dispatched', 'Delivered'];
+    let currentPodTracking = null;
+    let driversCache = [];
+
+    function getAuthHeaders() {
+      const token = localStorage.getItem('token');
+      return {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      };
     }
 
-    async function handleRegister() {
-      try {
-        const res = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: document.getElementById('regName').value,
-            email: document.getElementById('regEmail').value,
-            password: document.getElementById('regPassword').value,
-            role: document.getElementById('regRole').value
-          })
-        });
+    function formatHKTime(ts) {
+      return new Date(ts).toLocaleString('en-GB', {
+        day: 'numeric', month: 'short', year: 'numeric',
+        hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
+        timeZone: 'Asia/Hong_Kong'
+      }) + ' HKT';
+    }
+
+    function renderProgressBar(status) {
+      if (status === 'Cancelled') {
+        return `<div class="text-xs font-semibold text-red-700 bg-red-50 px-3 py-1.5 rounded-lg inline-block">Order Cancelled · Stock Restored</div>`;
+      }
+      const activeIdx = STAGES.indexOf(status);
+      return `
+        <div class="grid grid-cols-5 gap-2 my-4">
+          ${STAGES.map((stage, idx) => {
+            const filled = idx <= activeIdx;
+            return `
+              <div>
+                <div class="h-1.5 rounded-full ${filled ? 'bg-amber-600' : 'bg-stone-300'} mb-1.5"></div>
+                <span class="text-[11px] ${filled ? 'font-semibold text-slate-800' : 'text-slate-400'}">${stage}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function getStatusBadge(status) {
+      const colors = {
+        Pending: 'bg-stone-200 text-stone-800',
+        Approved: 'bg-orange-100 text-orange-800',
+        Processing: 'bg-amber-100 text-amber-900',
+        Dispatched: 'bg-sky-100 text-sky-900',
+        Delivered: 'bg-emerald-100 text-emerald-900',
+        Cancelled: 'bg-red-100 text-red-800'
+      };
+      return `<span class="px-2.5 py-1 rounded-md text-xs font-semibold ${colors[status] || 'bg-stone-200'}">${status}</span>`;
+    }
+
+    async function switchDemoRole(role) {
+      const res = await fetch('/api/auth/demo-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('role', data.role);
+        localStorage.setItem('userName', data.name);
+        localStorage.setItem('userId', data.userId);
+        updateSidebarUI();
+        refreshAll();
+      }
+    }
+
+    function updateSidebarUI() {
+      const role = localStorage.getItem('role') || 'operations';
+      const name = localStorage.getItem('userName') || 'Operations Staff';
+      document.getElementById('currentUserBadge').textContent = `${name} (${role})`;
+
+      const titles = {
+        customer: 'My orders',
+        operations: 'Operations shipments',
+        warehouse: 'Warehouse fulfillment',
+        driver: 'Driver delivery tasks',
+        admin: 'Admin control center'
+      };
+      document.getElementById('workspaceTitle').textContent = titles[role] || 'Shipments';
+
+      document.querySelectorAll('.role-btn').forEach(btn => {
+        const isActive = btn.dataset.role === role;
+        btn.className = isActive
+          ? 'role-btn w-full text-left px-4 py-2.5 rounded-lg border border-teal-950 bg-forest text-white text-sm font-medium transition'
+          : 'role-btn w-full text-left px-4 py-2.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-slate-800 text-sm font-medium transition';
+      });
+
+      document.getElementById('createShipmentSection').classList.toggle('hidden', !['customer', 'operations'].includes(role));
+      document.getElementById('adminUsersSection').classList.toggle('hidden', role !== 'admin');
+    }
+
+    function toggleCreateForm() {
+      const form = document.getElementById('createShipmentForm');
+      const hidden = form.classList.toggle('hidden');
+      document.getElementById('createCaret').textContent = hidden ? '▸' : '▾';
+    }
+
+    async function loadInventory() {
+      const res = await fetch('/api/orders/inventory');
+      if (res.ok) {
         const data = await res.json();
-        if (res.ok) {
-          alert('帳號建立成功！請切換至登入分頁登入。');
-          switchTab('login');
-        } else {
-          alert('建立失敗：' + (data.error || '未知錯誤'));
+        document.getElementById('inventoryCount').textContent = `${data.availableKits} kits`;
+      }
+    }
+
+    async function loadShipments() {
+      const role = localStorage.getItem('role') || 'operations';
+      if (['operations', 'admin'].includes(role)) {
+        const dRes = await fetch('/api/auth/drivers', { headers: getAuthHeaders() });
+        if (dRes.ok) driversCache = await dRes.json();
+      }
+
+      const res = await fetch('/api/orders', { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const orders = await res.json();
+      const container = document.getElementById('shipmentsContainer');
+
+      if (orders.length === 0) {
+        container.innerHTML = `<div class="card-surface rounded-xl p-8 text-center text-sm text-slate-500">No shipments found for this workspace role.</div>`;
+        return;
+      }
+
+      container.innerHTML = orders.map(order => {
+        const reversedLogs = [...order.trackingLogs].reverse();
+        const countdownHtml = (order.status === 'Processing' && order.packingReadyAt)
+          ? `<div class="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg mb-3" data-ready-at="${order.packingReadyAt}">
+               Warehouse packing timer: <span class="countdown-clock font-bold">calculating...</span>
+             </div>`
+          : '';
+
+        const etaHtml = order.estimatedArrival
+          ? `<div class="text-xs font-medium text-sky-900 bg-sky-50 border border-sky-200 px-3 py-1.5 rounded-lg mb-3">
+               ETA: ${order.estimatedArrival}
+             </div>`
+          : '';
+
+        let actionButtons = '';
+        if (role === 'operations' || role === 'admin') {
+          if (order.status === 'Pending') {
+            actionButtons += `<button onclick="approveOrder('${order.trackingNumber}')" class="px-3.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-xs font-medium">Approve shipment</button>`;
+          }
+          if (['Approved', 'Processing'].includes(order.status)) {
+            const driverId = driversCache[0] ? driversCache[0]._id : '';
+            actionButtons += `<button onclick="assignDriver('${order.trackingNumber}', '${driverId}')" class="px-3.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-xs font-medium">Assign VAN-01</button>`;
+          }
+          if (!['Dispatched', 'Delivered', 'Cancelled'].includes(order.status)) {
+            actionButtons += `<button onclick="cancelOrder('${order.trackingNumber}')" class="px-3.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-red-50 text-xs font-medium">Cancel order</button>`;
+          }
+        } else if (role === 'customer') {
+          if (!['Dispatched', 'Delivered', 'Cancelled'].includes(order.status)) {
+            actionButtons += `<button onclick="cancelOrder('${order.trackingNumber}')" class="px-3.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-red-50 text-xs font-medium">Cancel order</button>`;
+          }
+        } else if (role === 'warehouse') {
+          if (['Approved', 'Processing'].includes(order.status)) {
+            actionButtons += `
+              <button onclick="processWarehouse('${order.trackingNumber}', 15)" class="px-3.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-xs font-medium">Start Packing (15m timer)</button>
+              <button onclick="processWarehouse('${order.trackingNumber}', 0)" class="px-3.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-xs font-medium">Mark Ready Now (Demo)</button>
+            `;
+          }
+        } else if (role === 'driver') {
+          if (order.status === 'Dispatched') {
+            actionButtons += `<button onclick="openPodModal('${order.trackingNumber}')" class="px-3.5 py-1.5 rounded-lg bg-forest text-white text-xs font-medium">Capture POD Signature</button>`;
+          }
         }
-      } catch (err) {
-        alert('連線後端失敗，請確認終端機伺服器已啟動且 routes 檔案已存檔：' + err.message);
-      }
+
+        const podPreview = order.podSignature
+          ? `<div class="mt-3 pt-3 border-t border-stone-200">
+               <span class="text-xs text-slate-500 block mb-1">Electronic POD Signature:</span>
+               <img src="${order.podSignature}" class="h-14 border border-stone-200 rounded bg-white p-1" />
+             </div>`
+          : '';
+
+        return `
+          <div class="card-surface rounded-xl p-6 shadow-sm">
+            <div class="mb-2">${getStatusBadge(order.status)}</div>
+            <h3 class="text-lg font-bold text-slate-900">Shipment ${order.trackingNumber}</h3>
+            <p class="text-sm text-slate-600 mt-0.5">${order.district} · ${order.quantity} parcel kit(s) · ${order.receiverName}</p>
+
+            ${renderProgressBar(order.status)}
+            ${countdownHtml}
+            ${etaHtml}
+
+            <ul class="space-y-3 my-4">
+              ${reversedLogs.map((log, i) => `
+                <li class="flex items-start gap-3">
+                  <span class="mt-1.5 w-2 h-2 rounded-full ${i === 0 ? 'bg-amber-600' : 'bg-stone-400'}"></span>
+                  <div>
+                    <div class="text-sm font-semibold text-slate-800">${log.note}</div>
+                    <div class="text-xs text-slate-500">${formatHKTime(log.timestamp)} · ${log.status}</div>
+                  </div>
+                </li>
+              `).join('')}
+            </ul>
+
+            <div class="flex flex-wrap gap-2 pt-2">
+              ${actionButtons}
+            </div>
+
+            <details class="mt-3 text-xs text-slate-600">
+              <summary class="cursor-pointer font-medium hover:text-slate-900">Delivery details</summary>
+              <div class="mt-2 p-3 bg-white rounded-lg border border-stone-200 space-y-1">
+                <div><strong>Recipient:</strong> ${order.receiverName} (${order.receiverPhone})</div>
+                <div><strong>District & Address:</strong> ${order.district} — ${order.destinationAddress}</div>
+                <div><strong>Warehouse Zone:</strong> ${order.warehouseZone} | <strong>Payment:</strong> ${order.paymentStatus}</div>
+                ${podPreview}
+              </div>
+            </details>
+          </div>
+        `;
+      }).join('');
+
+      updateCountdowns();
     }
 
-    async function handleLogin() {
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: document.getElementById('loginEmail').value,
-            password: document.getElementById('loginPassword').value
-          })
-        });
-        const data = await res.json();
-        if (res.ok) {
-          localStorage.setItem('token', data.token);
-          localStorage.setItem('userId', data.userId);
-          localStorage.setItem('userName', data.name);
-          localStorage.setItem('role', data.role);
-
-          const routes = {
-            operations: '/operations.html',
-            warehouse: '/warehouse.html',
-            driver: '/driver.html',
-            admin: '/admin.html'
-          };
-          window.location.href = routes[data.role] || '/operations.html';
+    function updateCountdowns() {
+      document.querySelectorAll('[data-ready-at]').forEach(el => {
+        const target = new Date(el.dataset.readyAt).getTime();
+        const diff = target - Date.now();
+        const clock = el.querySelector('.countdown-clock');
+        if (diff <= 0) {
+          clock.textContent = 'Ready for dispatch (00:00)';
         } else {
-          alert('登入失敗：' + (data.error || '帳號或密碼錯誤'));
+          const mins = Math.floor(diff / 60000);
+          const secs = Math.floor((diff % 60000) / 1000);
+          clock.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} remaining`;
         }
-      } catch (err) {
-        alert('連線後端失敗，請確認伺服器與 routes 檔案是否已更新：' + err.message);
-      }
+      });
+    }
+    setInterval(updateCountdowns, 1000);
+
+    async function submitShipment(e) {
+      e.preventDefault();
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          receiverName: document.getElementById('recName').value,
+          receiverPhone: document.getElementById('recPhone').value,
+          district: document.getElementById('recDistrict').value,
+          quantity: document.getElementById('recQty').value,
+          destinationAddress: document.getElementById('recAddress').value,
+          paymentSuccess: document.getElementById('simPayment').checked
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      e.target.reset();
+      refreshAll();
     }
 
-    async function trackOrder() {
-      try {
-        const num = document.getElementById('trackInput').value.trim();
-        if (!num) return alert('請輸入追蹤單號');
-        const res = await fetch(`/api/orders/track/${num}`);
-        const data = await res.json();
-        if (!res.ok) return alert(data.error || '查無此單號');
-
-        document.getElementById('trackResult').classList.remove('hidden');
-        document.getElementById('resTrackingNum').textContent = data.trackingNumber;
-        document.getElementById('resStatus').textContent = data.status;
-        document.getElementById('resRoute').textContent = `寄件人: ${data.senderName} → 收件人: ${data.receiverName} (${data.destinationAddress})`;
-        
-        const logsHtml = data.trackingLogs.map(log => `
-          <li>
-            <span class="font-semibold text-slate-700">[${log.status}] ${log.location}</span>
-            <p class="text-slate-500">${log.note} - ${new Date(log.timestamp).toLocaleString()}</p>
-          </li>
-        `).join('');
-        document.getElementById('resLogs').innerHTML = logsHtml;
-      } catch (err) {
-        alert('查詢失敗，請確認 orderRoutes.js 是否已存檔：' + err.message);
-      }
+    async function approveOrder(trackingNumber) {
+      const res = await fetch(`/api/orders/${trackingNumber}/approve`, { method: 'PUT', headers: getAuthHeaders() });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      refreshAll();
     }
+
+    async function cancelOrder(trackingNumber) {
+      const res = await fetch(`/api/orders/${trackingNumber}/cancel`, { method: 'PUT', headers: getAuthHeaders() });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      refreshAll();
+    }
+
+    async function processWarehouse(trackingNumber, prepMinutes) {
+      const res = await fetch(`/api/warehouse/process/${trackingNumber}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ warehouseZone: 'Zone-A1', prepMinutes })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      refreshAll();
+    }
+
+    async function assignDriver(trackingNumber, driverId) {
+      if (!driverId) return alert('No driver account available.');
+      const res = await fetch('/api/driver/assign', {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ trackingNumber, driverId })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      refreshAll();
+    }
+
+    async function trackShipment() {
+      const num = document.getElementById('trackInput').value.trim();
+      if (!num) return;
+      const res = await fetch(`/api/orders/track/${encodeURIComponent(num)}`);
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+
+      document.getElementById('publicTrackPanel').classList.remove('hidden');
+      document.getElementById('pubTrackId').textContent = `Shipment ${data.trackingNumber}`;
+      document.getElementById('pubTrackMeta').textContent = `${data.district} · ${data.quantity} parcel kit(s) · ${data.estimatedArrival || data.status}`;
+      document.getElementById('pubTrackBar').innerHTML = renderProgressBar(data.status);
+      document.getElementById('pubTrackLogs').innerHTML = [...data.trackingLogs].reverse().map(l => `
+        <li><strong>${l.note}</strong> <span class="text-slate-500">(${formatHKTime(l.timestamp)})</span></li>
+      `).join('');
+    }
+
+    async function loadAdminUsers() {
+      if ((localStorage.getItem('role') || '') !== 'admin') return;
+      const res = await fetch('/api/auth/users', { headers: getAuthHeaders() });
+      if (!res.ok) return;
+      const users = await res.json();
+      document.getElementById('adminUsersTable').innerHTML = users.map(u => `
+        <tr>
+          <td class="py-2 font-medium">${u.name}</td>
+          <td class="py-2 text-slate-600">${u.email}</td>
+          <td class="py-2 uppercase font-semibold">${u.role}</td>
+          <td class="py-2">
+            <select onchange="updateUserRole('${u._id}', this.value)" class="border rounded px-2 py-1 bg-white">
+              ${['customer', 'operations', 'warehouse', 'driver', 'admin'].map(r =>
+                `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`
+              ).join('')}
+            </select>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function updateUserRole(userId, role) {
+      const res = await fetch(`/api/auth/users/${userId}/role`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ role })
+      });
+      if (res.ok) loadAdminUsers();
+    }
+
+    // Auth Modal
+    function openAuthModal() { document.getElementById('authModal').classList.remove('hidden'); }
+    function closeAuthModal() { document.getElementById('authModal').classList.add('hidden'); }
+
+    async function handleAuth(mode) {
+      const res = await fetch(`/api/auth/${mode}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('authName').value,
+          email: document.getElementById('authEmail').value,
+          password: document.getElementById('authPassword').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('role', data.role);
+      localStorage.setItem('userName', data.name);
+      localStorage.setItem('userId', data.userId);
+      closeAuthModal();
+      updateSidebarUI();
+      refreshAll();
+    }
+
+    // Electronic POD Canvas
+    const canvas = document.getElementById('sigCanvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    canvas.addEventListener('mousedown', e => { drawing = true; ctx.beginPath(); ctx.moveTo(e.offsetX, e.offsetY); });
+    canvas.addEventListener('mousemove', e => { if (drawing) { ctx.lineTo(e.offsetX, e.offsetY); ctx.stroke(); } });
+    window.addEventListener('mouseup', () => { drawing = false; });
+
+    function openPodModal(trackingNumber) {
+      currentPodTracking = trackingNumber;
+      document.getElementById('podModalOrder').textContent = `Shipment ${trackingNumber}`;
+      clearCanvas();
+      document.getElementById('podModal').classList.remove('hidden');
+    }
+    function closePodModal() { document.getElementById('podModal').classList.add('hidden'); }
+    function clearCanvas() { ctx.clearRect(0, 0, canvas.width, canvas.height); }
+
+    async function submitPod() {
+      const podSignature = canvas.toDataURL('image/png');
+      const res = await fetch(`/api/driver/deliver/${currentPodTracking}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ podSignature })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      closePodModal();
+      refreshAll();
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadInventory(), loadShipments(), loadAdminUsers()]);
+    }
+
+    (async function init() {
+      if (!localStorage.getItem('token')) {
+        await switchDemoRole('operations');
+      } else {
+        updateSidebarUI();
+        refreshAll();
+      }
+    })();
   </script>
 </body>
 </html>

@@ -4,10 +4,10 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true },
   passwordHash: { type: String, required: true },
-  role: { 
-    type: String, 
-    enum: ['operations', 'warehouse', 'driver', 'admin'], 
-    default: 'operations' 
+  role: {
+    type: String,
+    enum: ['customer', 'operations', 'warehouse', 'driver', 'admin'],
+    default: 'customer'
   }
 }, { timestamps: true });
 
