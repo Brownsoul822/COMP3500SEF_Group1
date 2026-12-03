@@ -23,7 +23,8 @@ Before setting up the project, ensure your computer has:
 Verify your installed versions in Terminal / Command Prompt:
 ```bash
 node -v
-git -v```
+git -v
+```
 
 ## Quick Start & Verification
 
@@ -37,13 +38,15 @@ cd COMP3500SEF_Group1
 ### 3. Configure Environment Variables (.env)
 Windows (Command Prompt):
 copy .env.example .env
+
 macOS / Linux:
 cp .env.example .env
+
 Open .env and fill in the shared database connection string (ask the Group Leader in our group chat for MONGO_URI):
-PORT=3000
+```PORT=3000
 MONGO_URI=<ASK_GROUP_LEADER_FOR_MONGO_URI>
 JWT_SECRET=logistics_super_secret_key_2026
-
+```
 ### 4. Run Automated Integration Tests
 npm test
 
@@ -58,4 +61,5 @@ git pull origin main
 ### 2. Push your updates after testing locally:
 git add .
 git commit -m "Describe your update"
-git push origin main```
+git push origin main
+```
