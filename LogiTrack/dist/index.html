@@ -1,4 +1,55 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LogiTrack · Shipment tracking</title><link rel="stylesheet" href="style.css"><body>
-<header><b><i>◈</i> LogiTrack</b><span>Group 1 · Hong Kong</span></header><main><aside><h2>Workspace</h2><nav id="roles"></nav><p id="mode"></p><button id="logout" hidden>Sign out</button><hr><label>Track a shipment<input id="lookup" placeholder="Tracking number"></label><button id="find">Track parcel</button></aside><section><h1 id="title">Shipment tracking</h1><p id="msg" role="status"></p><div id="forms"></div><div id="shipments">Opening workspace…</div></section></main>
-<dialog id="sign"><form method="dialog"><h2>Recipient signature</h2><canvas id="pad" width="520" height="170"></canvas><footer><button value="cancel">Close</button><button type="button" id="clear">Clear</button><button type="button" id="confirm">Confirm delivery</button></footer></form></dialog>
-<script type="module" src="ui.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LogiTrack · Shipment tracking</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header><b><i>◈</i> LogiTrack</b><span>Group 1 · Hong Kong</span></header>
+<main>
+  <aside aria-label="Workspace navigation">
+    <label id="role-picker" hidden>Demo role<select id="roles"></select></label>
+    <p id="mode"></p>
+    <button id="logout" hidden>Sign out</button>
+    <button id="reset" hidden>Reset demo</button>
+  </aside>
+  <section id="content">
+    <p id="warning" role="status" hidden></p>
+    <form id="lookup-form" class="panel">
+      <h2>Track a shipment</h2>
+      <label for="lookup">Tracking number</label>
+      <div class="bar"><input id="lookup" required placeholder="LT-…" autocomplete="off"><button class="primary">Track shipment</button><button type="button" id="sample" hidden>Try a sample shipment</button></div>
+    </form>
+    <p id="msg" role="status" aria-live="polite"></p>
+    <section id="tracking" hidden aria-label="Tracking result">
+      <button id="back">Back to workspace</button>
+      <div id="track-result" aria-live="polite"></div>
+    </section>
+    <section id="workspace">
+      <h1 id="title" tabindex="-1">Shipment workspace</h1>
+      <div id="refresh-bar" class="bar" hidden><button id="refresh">Refresh workspace</button><small id="updated"></small></div>
+      <div id="forms"></div>
+      <div id="inventory"></div>
+      <div id="filters"></div>
+      <div id="shipments">Opening workspace…</div>
+    </section>
+  </section>
+</main>
+<dialog id="decision" aria-labelledby="decision-title">
+  <form method="dialog"><h2 id="decision-title"></h2><p id="decision-body"></p>
+    <footer><button value="no" autofocus>Go back</button><button id="decision-yes" value="yes" class="primary">Continue</button></footer>
+  </form>
+</dialog>
+<dialog id="sign" aria-labelledby="sign-title">
+  <form method="dialog"><h2 id="sign-title">Recipient signature</h2>
+    <p>Ask the recipient to sign in the box.</p>
+    <canvas id="pad" width="520" height="170" aria-label="Signature drawing area"></canvas>
+    <p id="sign-error" role="alert"></p>
+    <footer><button id="close-sign" value="cancel" autofocus>Close</button><button type="button" id="clear">Clear</button><button type="button" id="confirm" class="primary" disabled>Confirm delivery</button></footer>
+  </form>
+</dialog>
+<script type="module" src="./ui.js"></script>
+</body>
+</html>

@@ -6,3 +6,18 @@ export function routeTo(target){
  for(const [a,b,t,k] of edges)if(a===here.stop)queue.push({stop:b,minutes:here.minutes+t,km:here.km+k,path:[...here.path,b]});}
  throw Error('Unknown destination');
 }
+
+export const localities = {
+  'Kwun Tong': ['Yau Tong', 'Kowloon Bay', 'Lam Tin', 'Sau Mau Ping'],
+  'Islands': ['Cheung Chau', 'Mui Wo', 'Tung Chung', 'Lamma Island'],
+  'Central and Western': ['Central', 'Sheung Wan', 'Kennedy Town'],
+  'Yau Tsim Mong': ['Mong Kok', 'Yau Ma Tei', 'Tsim Sha Tsui'],
+  'Sha Tin': ['Tai Wai', 'Ma On Shan'],
+};
+
+export function deliveryRoute(district, locality) {
+  const knownStops = district === 'Kwun Tong' ? ['Yau Tong', 'Kowloon Bay'] : [];
+  const stop = knownStops
+    .find(area => area.toLowerCase() === (locality || '').trim().toLowerCase());
+  return {...routeTo(stop || district), level: stop ? 'locality' : 'district'};
+}
