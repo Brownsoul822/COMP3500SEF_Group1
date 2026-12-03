@@ -1,0 +1,11 @@
+# LogiTrack • COMP3500SEF Group 1
+Revised implementation of the operations, warehouse, driver, administration, parcel lookup and electronic-signature workflows in https://github.com/napagap/COMP3500SEF_Group1 (reference revision d276cef). Adds the customer workflow, SQL stock reservations, timed packing and an English parcel timeline. The MongoDB prototype remains a separate project; this edition starts with a new SQLite database.
+
+## Shared server (Node 22.13+)
+Extract the project, open a terminal here, run npm ci, then npm start. Open http://localhost:3000. The console prints a random password for each of the five demo accounts on startup. To keep passwords across restarts, set PASSWORD_CUSTOMER, PASSWORD_OPERATIONS, PASSWORD_WAREHOUSE, PASSWORD_DRIVER and PASSWORD_ADMIN before starting. Use HTTPS_ONLY=1 behind an HTTPS proxy. Use LOGITRACK_DB for a writable persistent SQLite path. Orders persist in logitrack.db by default. Sessions expire after eight hours or at server restart. This version provides one account per role and one vehicle. It does not import MongoDB records. Run npm test for acceptance checks.
+
+## Teacher website
+The published demo uses the same SQL schema, transition rules and UI with SQLite compiled for the browser. Each browser keeps its own sample data. Role switching is intentional. Use one tab and fictional details. Clearing site data resets the workspace. The online tracking box finds shipments saved in that browser. On the shared server it looks up shared shipments and only returns status, timestamps, tracking number and ETA.
+
+## Try a delivery
+The online demo starts with an Approved order. In Operations choose Assign VAN-01. In Warehouse choose a zone and duration, then Start packing. After the countdown, choose Hand over to driver. In Driver capture a signature and confirm. In Customer, open the shipment timeline. All times use Hong Kong time. To test an order from scratch, use Create shipment. On a fresh shared server, stock starts at 20; ordering five reserves five. Insufficient stock records a cancelled order. Delivery estimates use an illustrative fixed network. No real payments, carrier communication, GPS or traffic feeds are connected.
