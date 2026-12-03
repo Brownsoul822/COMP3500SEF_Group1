@@ -32,35 +32,51 @@ git -v
 ```bash
 git clone https://github.com/napagap/COMP3500SEF_Group1.git
 cd COMP3500SEF_Group1
+```
 
 ### 2. Install Dependencies
-```npm ci
+```bash
+npm ci
+```
 
 ### 3. Configure Environment Variables (.env)
 Windows (Command Prompt):
-```copy .env.example .env
+```bash
+copy .env.example .env
 ```
+
 macOS / Linux:
-```cp .env.example .env
+```bash
+cp .env.example .env
 ```
+
 Open .env and fill in the shared database connection string (ask the Group Leader in our group chat for MONGO_URI):
-```PORT=3000
+```bash
+PORT=3000
 MONGO_URI=<ASK_GROUP_LEADER_FOR_MONGO_URI>
 JWT_SECRET=logistics_super_secret_key_2026
 ```
+
 ### 4. Run Automated Integration Tests
-```npm test
+```bash
+npm test
 ```
+
 ### 5. Start the Server
-```npm start
+```bash
+npm start
 ```
+
 ## Team Git Collaboration Workflow
 
 ### 1. git pull origin main
-```git pull origin main
+```bash
+git pull origin main
 ```
+
 ### 2. Push your updates after testing locally:
-```git add .
+```bash
+git add .
 git commit -m "Describe your update"
 git push origin main
 ```
