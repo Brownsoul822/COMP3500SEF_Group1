@@ -24,7 +24,7 @@ Verify your installed versions in Terminal / Command Prompt:
 ```bash
 node -v
 git -v
-```
+
 
 ## Quick Start & Verification
 
