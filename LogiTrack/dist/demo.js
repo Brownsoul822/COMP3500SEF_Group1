@@ -1,120 +1,172 @@
-import {migrate,action,state,track,proof,roles} from './domain.js';
-
-export async function demo() {
-  await new Promise((resolve,reject) => {
-    const script = document.createElement('script');
-    script.src = './assets/sql-wasm.js';
-    script.onload = resolve;
-    script.onerror = () => reject(Error('The demo database could not load. Reload the page and try again.'));
-    document.head.append(script);
-  });
-  const SQL = await globalThis.initSqlJs({locateFile: () => './assets/sql-wasm.wasm'});
-  const key = 'logitrack-teacher-v2';
-  let database, saved, sample, warning, corrupt = false, memoryOnly = !navigator.locks;
-  let role = 'operations';
-  const db = {
-    exec: sql => database.run(sql),
+import { schema, action, state, track, roles, detail } from "./domain.js";
+const key = "logitrack-teacher-v2";
+const storageError =
+  "Demo storage is unavailable. Changes were not saved. Allow site storage or free space, then retry.";
+function adapter(database) {
+  return {
+    exec: (sql) => database.run(sql),
     prepare(sql) {
       function rows(args) {
         const statement = database.prepare(sql);
         try {
           statement.bind(args);
-          const result = [];
-          while (statement.step()) result.push(statement.getAsObject());
-          return result;
+          const out = [];
+          while (statement.step()) out.push(statement.getAsObject());
+          return out;
         } finally {
           statement.free();
         }
       }
-      return {all: (...p) => rows(p), get: (...p) => rows(p)[0], run: (...p) => database.run(sql,p)};
+      return {
+        all: (...p) => rows(p),
+        get: (...p) => rows(p)[0],
+        run: (...p) => database.run(sql, p),
+      };
     },
   };
-  const locked = task => navigator.locks ? navigator.locks.request(key,task) : task();
-  function open(raw) {
-    const replacement = new SQL.Database(raw ? Uint8Array.from(atob(raw), char => char.charCodeAt(0)) : undefined);
-    database?.close();
-    database = replacement;
-    migrate(db);
+}
+function encode(bytes) {
+  let str = "";
+  for (let i = 0; i < bytes.length; i += 16384)
+    str += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  return btoa(str);
+}
+async function checkImage(value) {
+  if (
+    typeof value !== "string" ||
+    value.length > 180000 ||
+    !value.startsWith("data:image/png;base64,")
+  )
+    return false;
+  try {
+    const bytes = Uint8Array.from(atob(value.slice(22)), (c) =>
+      c.charCodeAt(0),
+    );
+    const view = new DataView(bytes.buffer);
+    if (
+      view.getUint32(0) !== 0x89504e47 ||
+      view.getUint32(16) !== 520 ||
+      view.getUint32(20) !== 170
+    )
+      return false;
+    const img = await createImageBitmap(
+      new Blob([bytes], { type: "image/png" }),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = 520;
+    canvas.height = 170;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    img.close();
+    return ctx
+      .getImageData(0, 0, 520, 170)
+      .data.some((v, i) => i % 4 === 3 && v > 0);
+  } catch {
+    return false;
   }
-  function seed() {
-    const when = Date.now() - 7 * 60000;
-    ({code: sample} = action(db,{id:'customer',role:'customer'},'create',{
-      quantity:2,district:'Kwun Tong',locality:'Yau Tong',recipient:'Demo recipient',
-      address:'Example building',contact:'Demo contact',payment:'authorized',
-    },when));
-    action(db,{id:'operations',role:'operations'},'approve',{code:sample},when + 60000);
-    db.exec('CREATE TABLE IF NOT EXISTS demo_sample(code TEXT)');
-    db.prepare('INSERT INTO demo_sample VALUES(?)').run(sample);
-  }
-  function save() {
-    const bytes = database.export();
-    let encoded = '';
-    for (let i = 0; i < bytes.length; i += 16384) encoded += String.fromCharCode(...bytes.subarray(i,i+16384));
-    const next = btoa(encoded);
-    try {
-      if (memoryOnly) throw Error();
-      localStorage.setItem(key,next);
-      saved = next;
-    } catch {
-      memoryOnly = true;
-      warning = 'Changes are available in this tab only. Reloading will lose unsaved work. Enable browser storage and reset the demo to save again.';
-    }
-  }
-  function sync(initial = false) {
-    if (memoryOnly && !initial) return;
-    let raw;
-    try { raw = localStorage.getItem(key); }
-    catch { memoryOnly = true; }
-    if (!initial && raw === saved) return;
-    saved = raw;
-    if (raw) {
-      try { open(raw); }
-      catch {
-        corrupt = true;
-        memoryOnly = true;
-        warning = 'Saved demo data could not be opened. You can try the sample in this tab. Use Reset demo to replace the saved data.';
-        open();
-        seed();
-        return;
-      }
-      db.exec('CREATE TABLE IF NOT EXISTS demo_sample(code TEXT)');
-      sample = db.prepare('SELECT code FROM demo_sample LIMIT 1').get()?.code ||
-        db.prepare('SELECT code FROM orders ORDER BY created,rowid LIMIT 1').get()?.code;
-    } else {
-      open();
-      seed();
-      save();
-    }
-    if (memoryOnly) warning ||= 'Changes are available in this tab only. Reloading will lose unsaved work. Use a browser with storage and tab locking enabled.';
-  }
-  await locked(() => sync(true));
-  return (path,p = {}) => locked(() => {
-    sync();
-    if (path === 'session') return {role};
-    if (path === 'login') {
-      if (!roles.includes(p.role)) throw Error('Unknown role.');
-      role = p.role;
-      return {role};
-    }
-    if (path === 'reset') {
-      memoryOnly = !navigator.locks;
-      corrupt = false;
-      warning = '';
-      open();
-      seed();
-      save();
-      return {};
-    }
-    if (path === 'sample') {
-      if (!sample) throw Error('No sample is available. Use Reset demo to restore it.');
-      return {code:sample};
-    }
-    const user = {role,id:role};
-    if (path === 'state') return {...state(db,user),warning,corrupt};
-    if (path === 'track') return track(db,p.code);
-    if (path === 'proof') return proof(db,user,p.code);
-    const result = action(db,user,path,p);
-    save();
-    return result;
+}
+export async function demo() {
+  await new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "assets/sql-wasm.js";
+    s.onload = ok;
+    s.onerror = fail;
+    document.head.append(s);
   });
+  const SQL = await initSqlJs({ locateFile: () => "assets/sql-wasm.wasm" });
+  let role = "operations";
+  try {
+    const saved = sessionStorage.getItem("lt-demo-role");
+    if (roles.includes(saved)) role = saved;
+  } catch {}
+  return async function request(cmd, p = {}) {
+    if (cmd === "session") return { role, id: role };
+    if (cmd === "login") {
+      if (!roles.includes(p.account)) throw Error("Unknown role.");
+      role = p.account;
+      try {
+        sessionStorage.setItem("lt-demo-role", role);
+      } catch {}
+      return { role, id: role };
+    }
+    if (!navigator.locks)
+      throw Error("Open the demo over HTTPS or localhost to save safely.");
+    return navigator.locks.request(key, async () => {
+      let raw;
+      try {
+        raw = localStorage.getItem(key);
+      } catch {
+        throw Error(storageError);
+      }
+      let database, db;
+      try {
+        try {
+          database = new SQL.Database(
+            raw && cmd !== "reset"
+              ? Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))
+              : undefined,
+          );
+          db = adapter(database);
+          db.exec(schema);
+        } catch {
+          throw Error(
+            "Demo data could not be opened. Use Reset demo to start again in this browser.",
+          );
+        }
+        const fresh = !raw || cmd === "reset";
+        if (fresh) {
+          const t = Date.now() - 360000;
+          const { code } = action(
+            db,
+            { id: "customer", role: "customer" },
+            "create",
+            {
+              requestId: "sample",
+              quantity: 2,
+              district: "Kwun Tong",
+              area: "Yau Tong",
+              recipient: "Sample recipient",
+              address: "Example building",
+              contact: "Demo contact",
+              payment: "authorized",
+            },
+            t,
+          );
+          action(
+            db,
+            { id: "operations", role: "operations" },
+            "approve",
+            { code },
+            t + 60000,
+          );
+        }
+        const user = { role, id: role };
+        let result;
+        if (cmd === "state") result = state(db, user);
+        else if (cmd === "detail") result = detail(db, user, p.code);
+        else if (cmd === "track") result = track(db, p.code);
+        else if (cmd === "sample")
+          result = db
+            .prepare(
+              "SELECT code FROM orders ORDER BY CASE WHEN owner='customer' THEN 0 ELSE 1 END,created LIMIT 1",
+            )
+            .get();
+        else if (cmd === "reset") result = {};
+        else {
+          const valid = cmd === "deliver" && (await checkImage(p.signature));
+          result = action(db, user, cmd, p, Date.now(), () => valid);
+        }
+        if (fresh || !["state", "track", "sample", "detail"].includes(cmd)) {
+          try {
+            localStorage.setItem(key, encode(database.export()));
+          } catch {
+            throw Error(storageError);
+          }
+        }
+        return result;
+      } finally {
+        database?.close();
+      }
+    });
+  };
 }

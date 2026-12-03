@@ -1,6 +1,6 @@
 {
   "name": "logitrack-group1",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "express": "^5.1.0",
-    "fflate": "0.8.3",
+    "pngjs": "^7.0.0",
     "sql.js": "1.13.0"
   }
 }

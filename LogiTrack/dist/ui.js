@@ -1,439 +1,723 @@
-import {roles,stages,districts,customers} from './domain.js';
-import {localities} from './route.js';
-
-const $ = id => document.getElementById(id);
-const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
-  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const formatter = new Intl.DateTimeFormat('en-HK',{timeZone:'Asia/Hong_Kong',dateStyle:'medium',timeStyle:'medium'});
-const time = value => formatter.format(value) + ' HKT';
-const title = role => role[0].toUpperCase() + role.slice(1);
-const input = (label,key,attrs = '',help = '') =>
-  `<label>${label}<input name="${key}" ${attrs}>${help ? '<small>' + help + '</small>' : ''}<small class="field-error"></small></label>`;
-const button = (action,label,style = '') => `<button type="button" class="${style}" data-action="${action}">${label}</button>`;
-const accountOptions = entries => entries.map(({id,label}) => `<option value="${id}">${label}</option>`).join('');
-const districtOptions = Object.entries(districts).map(([group,items]) =>
-  `<optgroup label="${group}">${items.map(item => `<option>${item}</option>`).join('')}</optgroup>`).join('');
-const estimate = order => order.status === 'Delivered'
-  ? 'Delivered at ' + time(order.events.find(event => event.type === 'delivered')?.at || order.events[0]?.at || order.created)
-  : order.status === 'Cancelled' ? 'Delivery cancelled'
-    : order.eta ? 'Estimated arrival · ' + time(order.eta) : 'Estimated arrival available after dispatch';
-
-let role, account, request, demoMode, model, lookupSequence = 0, stateSequence = 0;
-let signing, ink = false, drawing = false, submittingSignature = false;
-const opened = new Set();
-const pendingCards = new Set();
-const msg = text => { $('msg').textContent = text; };
-
-function trackingView(order) {
-  const reached = Math.max(stages.indexOf(order.status), ...order.events.map(event => stages.indexOf(event.status)));
-  return `<span class="stamp ${esc(order.status.toLowerCase())}">${esc(order.status)}</span>
-    <h3>${esc(estimate(order))}</h3>
-    <p>Shipment <code>${esc(order.code)}</code> ${button('copy','Copy tracking number')}</p>
-    <p><strong>Latest update</strong> · ${esc(order.events[0]?.description || order.status)}</p>
-    ${order.route ? `<p>Demo route · ${esc(order.route)} · ${order.route_level === 'locality' ? 'Locality estimate' : 'District-level estimate'}</p>` : ''}
-    <ol class="steps" aria-label="Shipment progress">${stages.map((stage,index) => {
-      const current = index === reached && order.status !== 'Cancelled';
-      return `<li class="${index <= reached ? 'done' : ''}" ${current ? 'aria-current="step"' : ''}>${index <= reached && !current ? '✓ ' : ''}${stage}
-        <small>${current ? 'Current step' : index <= reached ? 'Completed' : 'Not started'}</small></li>`;
-    }).join('')}</ol>
-    ${order.status === 'Cancelled' ? '<p class="termination">Shipment ended · Cancelled</p>' : ''}
-    <h3>Tracking history</h3><ol class="line">${order.events.map(event =>
-      `<li><b>${esc(event.description)}</b><small>${time(event.at)} · ${esc(event.status)}</small></li>`).join('')}</ol>`;
+import { roles, stages, districts } from "./domain.js";
+const $ = (id) => document.getElementById(id);
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const fmt = (n) =>
+  n
+    ? new Intl.DateTimeFormat("en-HK", {
+        timeZone: "Asia/Hong_Kong",
+        dateStyle: "medium",
+        timeStyle: "medium",
+      }).format(n) + " HKT"
+    : "";
+const btn = (cmd, text, cls = "") =>
+  '<button type="button" data-act="' +
+  cmd +
+  '" class="' +
+  cls +
+  '">' +
+  text +
+  "</button>";
+const options = (xs) =>
+  xs.map((x) => "<option>" + esc(x) + "</option>").join("");
+const field = (label, key, attrs = 'required maxlength="240"') =>
+  "<label>" + label + '<input name="' + key + '" ' + attrs + "></label>";
+const badge = (s) => '<span class="chip ' + esc(s) + '">' + esc(s) + "</span>";
+const notice = (s) => ($("notice").textContent = s);
+let request,
+  demo,
+  user = {},
+  data = { orders: [] },
+  view = 0,
+  revision = 0,
+  signCode,
+  signOpener,
+  ink = false,
+  drawing = false;
+const drafts = new Map();
+function shipmentForm() {
+  const district = Object.entries(districts)
+    .map(
+      ([r, n]) => '<optgroup label="' + r + '">' + options(n) + "</optgroup>",
+    )
+    .join("");
+  return (
+    '<details class="panel"><summary>Create shipment</summary><form data-cmd="create"><p class="muted">Use the district and area to estimate travel. The driver uses the street address for delivery. Fields are required unless marked optional.</p><div class="grid">' +
+    (user.role === "operations"
+      ? '<label>Customer account<select name="owner">' +
+        options(["customer", "customer2"]) +
+        "</select></label>"
+      : "") +
+    field("Recipient", "recipient") +
+    field("Contact details", "contact") +
+    '<label>Delivery district<select name="district" required><option value="">Choose a district</option>' +
+    district +
+    "</select></label>" +
+    field(
+      "Locality / Area",
+      "area",
+      'required maxlength="240" list="areas" placeholder="e.g. Yau Tong"',
+    ) +
+    '<datalist id="areas">' +
+    options([
+      "Yau Tong",
+      "Kowloon Bay",
+      "Tseung Kwan O",
+      "Ma On Shan",
+      "Tung Chung",
+      "Cheung Chau",
+    ]) +
+    "</datalist>" +
+    field("Street and building", "address") +
+    field("Floor / Flat (optional)", "flat", 'maxlength="240"') +
+    '<label>Parcel kits<input type="number" name="quantity" min="1" max="10000" value="5" required><span class="error" data-quantity-error></span></label>' +
+    '<label>Demo payment<select name="payment"><option value="authorized">Authorized</option><option value="declined">Declined</option></select><span class="error" data-payment-error></span></label></div><button class="primary">Place order</button></form></details>'
+  );
 }
-
-function workspaceForms() {
+const guides = {
+  operations: "Assign VAN-01 to the sample shipment. Then switch to Warehouse.",
+  warehouse:
+    "Start packing. After the countdown, hand the parcel to the driver.",
+  driver: "Open the dispatched task and confirm delivery with a signature.",
+  customer: "View tracking to see the delivery time and full history.",
+  admin: "Review stock and add kits to record a stock adjustment.",
+};
+function setup() {
+  ++view;
+  ++revision;
+  data = { orders: [] };
+  drafts.clear();
+  $("details").hidden = true;
+  $("workspace").hidden = false;
+  $("orders").innerHTML = "";
+  $("tools").innerHTML = "";
+  $("guide").innerHTML = "";
+  const role = user.role;
+  $("mode").textContent = demo ? "TEACHER DEMO" : "SHARED WORKSPACE";
+  $("title").textContent = role
+    ? title(role) + " workspace"
+    : "Account sign-in";
+  $("identity").innerHTML = demo
+    ? '<label>Demo role<select id="role">' +
+      roles
+        .map((r) => '<option value="' + r + '">' + title(r) + "</option>")
+        .join("") +
+      "</select></label>"
+    : role
+      ? esc(user.id) + " " + btn("logout", "Sign out")
+      : "";
+  if (demo) $("role").value = role;
+  if (demo && role === "customer")
+    $("workspace").insertBefore($("forms"), $("guide"));
+  else $("workspace").insertBefore($("guide"), $("forms"));
+  if (demo)
+    $("guide").innerHTML =
+      '<section class="guide"><strong>Classroom demo</strong><p>' +
+      guides[role] +
+      "</p>" +
+      btn("sample", "Try a sample shipment") +
+      " " +
+      btn("reset", "Reset demo") +
+      " <small>Saved in this browser</small></section>";
   if (!role) {
-    const accounts = accountOptions(customers) + roles.filter(value => value !== 'customer')
-      .map(value => `<option value="${value}">${title(value)}</option>`).join('');
-    return `<form class="panel" data-cmd="login"><label>Account<select name="account">${accounts}</select></label>
-      ${input('Password (required)','password','type="password" required autocomplete="current-password"')}
-      <button class="primary">Sign in</button></form>`;
-  }
-  if (role === 'admin') return `<form class="panel" data-cmd="restock">
-    ${input('Stock to add (required)','quantity','required type="number" min="1" max="10000" value="5"')}
-    <button class="primary">Add stock</button></form>`;
-  if (!['customer','operations'].includes(role)) return '';
-  return `<details class="panel" ${role === 'customer' ? 'open' : ''}><summary><b>Create shipment</b></summary>
-    <form data-cmd="create"><div class="grid">
-    ${role === 'operations' ? `<label>Customer account (required)<select name="customer" required><option value="">Choose a customer</option>${accountOptions(demoMode ? customers.slice(0,1) : customers)}</select></label>` : ''}
-    ${input('Recipient (required)','recipient','required maxlength="240"')}
-    ${input('Contact details (required)','contact','required maxlength="240"')}
-    <label>Delivery district (required)<select required name="district"><option value="">Choose a district</option>${districtOptions}</select><small>Select the district for the delivery estimate.</small></label>
-    ${input('Locality / area','locality','list="localities" maxlength="240" placeholder="e.g. Yau Tong"','Choose a suggestion or enter your own area.')}
-    <datalist id="localities"></datalist>
-    ${input('Street and building (required)','address','required maxlength="240" placeholder="e.g. 8 Ko Chiu Road"','Used by the driver to find the delivery address.')}
-    ${input('Floor / flat','unit','maxlength="240" placeholder="e.g. 12/F, Flat B"')}
-    ${input('Parcel kits (required)','quantity','required type="number" min="1" max="10000" value="5"')}
-    <label>Demo payment<select name="payment"><option value="authorized">Authorized</option><option value="declined">Declined</option></select><small class="field-error"></small></label>
-    </div><p><button class="primary">Place order</button></p></form></details>`;
-}
-
-function controls(order) {
-  const actions = [];
-  if (role === 'operations' && order.status === 'Pending') actions.push(button('approve','Approve order','primary'));
-  if (role === 'operations' && order.status === 'Approved' && !order.driver) actions.push(button('assign','Assign VAN-01','primary'));
-  if (role === 'warehouse' && order.status === 'Approved') {
-    actions.push(input('Warehouse zone (required)','zone','required value="A1" maxlength="240"'),
-      '<label>Packing time<select name="seconds"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option></select></label>',
-      button('pack','Start packing','primary'));
-  }
-  if (role === 'warehouse' && order.status === 'Processing') actions.push(`<button class="primary" data-action="dispatch" data-ready="${order.ready}">Hand over to driver</button>`);
-  if (role === 'driver' && order.status === 'Dispatched') actions.push(button('sign','Capture signature','primary'),button('delay','Report delay'));
-  if (['operations','customer'].includes(role) && stages.slice(0,3).includes(order.status)) actions.push(button('cancel','Cancel order','secondary-danger'));
-  if (role === 'operations' && !customers.some(customer => customer.id === order.owner)) {
-    actions.push(`<label>Customer for this legacy shipment<select name="customer"><option value="">Choose a customer</option>${accountOptions(demoMode ? customers.slice(0,1) : customers)}</select></label>`,
-      button('linkCustomer','Link customer'));
-  }
-  return actions.join('');
-}
-
-function card(order) {
-  const expanded = opened.has(order.code);
-  const recent = order.events[0];
-  const group = role === 'warehouse' ? '<p data-packing-summary>' + (order.status === 'Approved' ? 'Ready to pack' : 'Packing') + '</p>' : '';
-  return `<article data-code="${esc(order.code)}">
-    <span class="stamp ${esc(order.status.toLowerCase())}">${esc(order.status)}</span>
-    <h3><code>${esc(order.code)}</code></h3>
-    <p>${esc([order.district,order.locality].filter(Boolean).join(' · '))}</p>
-    <p>${esc(estimate(order))}</p>
-    <small>${recent ? esc(recent.description) + ' · ' + time(recent.at) : ''}</small>
-    ${role === 'driver' ? `<address>${esc([order.recipient,order.address,order.unit].filter(Boolean).join(' · '))}
-      <br>${esc(order.contact)}${order.route ? '<br>Demo route · ' + esc(order.route) + ' · ' + (order.route_level === 'locality' ? 'Locality estimate' : 'District-level estimate') : ''}</address>` : ''}
-    ${role === 'warehouse' ? `${group}<p>${order.quantity} kits · ${esc(order.zone || 'Zone not set')} · VAN-01</p>` : ''}
-    ${role === 'operations' && order.driver ? '<p>VAN-01 · Driver</p>' : ''}
-    ${order.cancel_reason === 'shortage' || recent?.type === 'shortage' ? '<p>Order cancelled — insufficient stock</p>' : ''}
-    <div class="bar">${controls(order)}${button('details',expanded ? 'Hide tracking' : 'View tracking')}</div>
-    ${expanded ? `<div class="tracking-detail">${trackingView(order)}
-      ${order.status === 'Delivered' && role !== 'warehouse' ? button('proof','View signature') + '<div class="proof"></div>' : ''}</div>` : ''}
-  </article>`;
-}
-
-function renderOrders() {
-  if (!model || !role) return;
-  if (role === 'admin') {
-    $('shipments').innerHTML = '<h2>Recent stock adjustments</h2>' + (model.adjustments.map(item =>
-      `<article><strong>+${item.quantity} kits</strong> · ${item.before} → ${item.after}<br><small>${esc(item.actor)} · ${time(item.at)}</small></article>`).join('') || '<p>No stock adjustments yet.</p>');
+    $("forms").innerHTML =
+      '<form class="panel" data-cmd="login"><p>Local classroom demo. Use the password shown in the terminal or configured by the operator.</p><div class="grid"><label>Account<select name="account">' +
+      options(["customer", "customer2", ...roles.slice(1)]) +
+      "</select></label>" +
+      field(
+        "Password",
+        "password",
+        'type="password" required autocomplete="current-password"',
+      ) +
+      '</div><button class="primary">Sign in</button></form>';
     return;
   }
-  const filterStatus = $('filter-status')?.value || '';
-  const query = $('filter-query')?.value.trim().toUpperCase() || '';
-  const orders = model.orders.filter(order => (!filterStatus || filterStatus === order.status) && order.code.includes(query));
-  const drafts = new Map([...$('shipments').querySelectorAll('article[data-code]')].map(element =>
-    [element.dataset.code,[...element.querySelectorAll('[name]')].map(field => [field.name,field.value])]));
-  const showing = (heading,items) => items.length ? '<h2>' + heading + '</h2>' + items.map(card).join('') : '';
-  let html;
-  if (role === 'operations') html =
-    showing('Awaiting approval',orders.filter(order => order.status === 'Pending')) +
-    showing('Awaiting vehicle',orders.filter(order => order.status === 'Approved' && !order.driver)) +
-    showing('Processed by operations',orders.filter(order => order.status !== 'Pending' && (order.status !== 'Approved' || order.driver)));
-  else if (role === 'driver') html = showing('Deliveries to complete',orders.filter(order => order.status === 'Dispatched')) +
-    showing('Completed deliveries',orders.filter(order => order.status === 'Delivered'));
-  else html = orders.map(card).join('');
-  $('shipments').innerHTML = html || (query || filterStatus ? '<p>No shipments match these filters.</p><button id="clear-filters">Clear filters</button>' : '<p>No shipments for this workspace yet.</p>');
-  for (const element of $('shipments').querySelectorAll('article[data-code]')) {
-    for (const [name,value] of drafts.get(element.dataset.code) || []) {
-      const field = element.querySelector('[name="' + name + '"]');
-      if (field) field.value = value;
-    }
-    if (pendingCards.has(element.dataset.code)) for (const item of element.querySelectorAll('button')) item.disabled = true;
-  }
+  $("forms").innerHTML =
+    (role !== "customer" ? '<p id="stock"></p>' : "") +
+    (["operations", "customer"].includes(role) ? shipmentForm() : "") +
+    (role === "admin"
+      ? '<form class="panel" data-cmd="restock"><h2>Add inventory</h2>' +
+        field(
+          "Kits to add",
+          "quantity",
+          'type="number" min="1" max="10000" required value="5"',
+        ) +
+        '<button>Add stock</button></form><div id="audit"></div>'
+      : "");
+  $("tools").innerHTML =
+    "<h2>" +
+    (role === "customer" ? "My shipments" : "Shipments") +
+    '</h2><div class="toolbar"><label>Search shipments<input id="query" placeholder="Tracking number"></label><label>Status<select id="filter">' +
+    options(["All statuses", ...stages, "Cancelled"]) +
+    "</select></label>" +
+    btn("refresh", "Refresh") +
+    '<small id="updated"></small></div>';
+}
+function group(o) {
+  if (user.role === "operations")
+    return o.status === "Pending"
+      ? "Awaiting approval"
+      : o.status === "Approved" && !o.driver
+        ? "Awaiting vehicle"
+        : "Processed";
+  if (user.role === "warehouse")
+    return o.status === "Approved" && o.driver
+      ? "Ready to pack"
+      : o.status === "Processing"
+        ? Date.now() >= o.ready
+          ? "Ready for handover"
+          : "Packing"
+        : "Other shipments";
+  if (user.role === "driver")
+    return o.status === "Dispatched" ? "Ready to deliver" : "Other tasks";
+  return "Shipments";
+}
+function controls(o) {
+  const role = user.role;
+  let html = "";
+  if (role === "operations" && o.status === "Pending")
+    html = btn("approve", "Approve order", "primary");
+  if (role === "operations" && o.status === "Approved" && !o.driver)
+    html = btn("assign", "Assign VAN-01", "primary");
+  if (role === "warehouse" && o.status === "Approved" && o.driver)
+    html =
+      '<form data-cmd="pack"><div class="grid">' +
+      field(
+        "Warehouse zone",
+        "zone",
+        'required maxlength="240" value="' +
+          esc(drafts.get(o.code)?.zone ?? "A1") +
+          '"',
+      ) +
+      '<label>Packing duration<select name="seconds">' +
+      [30, 60, 300]
+        .map(
+          (n) =>
+            '<option value="' +
+            n +
+            '" ' +
+            (String(n) === drafts.get(o.code)?.seconds ? "selected" : "") +
+            ">" +
+            n +
+            " seconds</option>",
+        )
+        .join("") +
+      '</select></label></div><button class="primary">Start packing</button></form>';
+  if (role === "warehouse" && o.status === "Processing")
+    html =
+      '<button class="primary" data-act="dispatch" data-ready="' +
+      o.ready +
+      '">Hand over to driver</button>';
+  if (role === "driver" && o.status === "Dispatched")
+    html =
+      btn("sign", "Confirm delivery", "primary") +
+      " " +
+      btn("delay", "Report delay");
+  if (
+    ["customer", "operations"].includes(role) &&
+    stages.slice(0, 3).includes(o.status)
+  )
+    html += " " + btn("cancel", "Cancel order", "danger");
+  return html;
+}
+function eta(o) {
+  if (o.status === "Cancelled") return "Delivery cancelled";
+  if (o.status === "Delivered")
+    return (
+      "Delivered · " +
+      fmt(o.events?.find((e) => e.status === "Delivered")?.at || o.latest?.at)
+    );
+  return o.eta
+    ? "Estimated arrival (demo) · " + fmt(o.eta)
+    : "Estimated arrival available after dispatch";
+}
+function card(o) {
+  const role = user.role;
+  let work = "";
+  if (role === "driver")
+    work =
+      "<p>" +
+      [o.recipient, o.address, o.flat, o.contact]
+        .filter(Boolean)
+        .map(esc)
+        .join(" · ") +
+      "</p>";
+  if (role === "warehouse")
+    work =
+      "<p>" +
+      o.quantity +
+      " kits · " +
+      esc(o.zone || "Zone not selected") +
+      "</p>";
+  if (o.driver && ["operations", "warehouse"].includes(role))
+    work += "<p>VAN-01 · Driver: " + esc(o.driver) + "</p>";
+  if (role === "operations" && o.owner === "operations")
+    work += "<p>Legacy order · customer unconfirmed</p>";
+  return (
+    '<article data-code="' +
+    esc(o.code) +
+    '"><div class="cardhead">' +
+    badge(o.status) +
+    "<code>" +
+    esc(o.code) +
+    "</code></div><h3>" +
+    [o.area, o.district].filter(Boolean).map(esc).join(", ") +
+    "</h3><p>" +
+    esc(o.latest.label) +
+    " · " +
+    fmt(o.latest.at) +
+    '</p><p class="muted">' +
+    eta(o) +
+    "</p>" +
+    work +
+    '<div class="actions">' +
+    btn("detail", "View tracking") +
+    btn("copy", "Copy tracking number") +
+    "</div>" +
+    controls(o) +
+    "</article>"
+  );
+}
+function draw() {
+  if (!$("filter")) return;
+  const term = $("query").value.trim().toUpperCase(),
+    filter = $("filter").value;
+  const rows = data.orders.filter(
+    (o) =>
+      o.code.includes(term) &&
+      (filter === "All statuses" || filter === o.status),
+  );
+  const order = {
+    operations: ["Awaiting approval", "Awaiting vehicle", "Processed"],
+    warehouse: [
+      "Ready for handover",
+      "Ready to pack",
+      "Packing",
+      "Other shipments",
+    ],
+    driver: ["Ready to deliver", "Other tasks"],
+  }[user.role] || ["Shipments"];
+  $("orders").innerHTML = rows.length
+    ? order
+        .map((g) => {
+          const items = rows.filter((o) => group(o) === g);
+          return items.length
+            ? "<section>" +
+                (g === "Shipments" ? "" : "<h3>" + g + "</h3>") +
+                '<div class="cards">' +
+                items.map(card).join("") +
+                "</div></section>"
+            : "";
+        })
+        .join("")
+    : "<p>No matching shipments. " +
+      btn("clearFilters", "Clear filters") +
+      "</p>";
   tick();
 }
-
-function workspace() {
-  model = null;
-  opened.clear();
-  $('title').textContent = role ? title(role) + ' workspace' : 'Sign in to your workspace';
-  $('logout').hidden = demoMode || !role;
-  $('refresh-bar').hidden = !role;
-  $('forms').innerHTML = workspaceForms();
-  $('inventory').innerHTML = '';
-  $('shipments').innerHTML = '';
-  $('filters').innerHTML = ['customer','operations'].includes(role) ? `<h2>${role === 'customer' ? 'My shipments' : 'Find orders'}</h2>
-    <div class="grid panel"><label>Search tracking numbers<input id="filter-query" autocomplete="off"></label>
-    <label>Status<select id="filter-status"><option value="">All statuses</option>${[...stages,'Cancelled'].map(status => `<option>${status}</option>`).join('')}</select></label></div>` : '';
-  if (demoMode) $('roles').value = role;
-}
-
-async function refresh() {
-  if (!role) return;
-  const sequence = ++stateSequence, current = role, identity = account;
-  const next = await request('state');
-  if (sequence !== stateSequence || current !== role || identity !== account) return;
-  model = next;
-  $('updated').textContent = 'Last updated · ' + time(model.updated);
-  $('warning').hidden = !model.warning;
-  $('warning').textContent = model.warning || '';
-  $('inventory').innerHTML = model.stock == null ? '' : '<p class="panel">Available inventory · <strong>' +
-    model.stock + ' kits</strong>' + (model.stock < 5 ? ' · Low stock' : '') + '</p>';
-  renderOrders();
-}
-
-async function lookup(code) {
-  const sequence = ++lookupSequence;
-  $('workspace').hidden = true;
-  $('tracking').hidden = false;
-  $('track-result').innerHTML = '';
-  $('track-result').textContent = 'Looking up ' + code + '…';
-  msg('');
-  try {
-    const order = await request('track',{code});
-    if (sequence !== lookupSequence) return;
-    $('track-result').innerHTML = `<article data-code="${esc(order.code)}">${trackingView(order)}</article>`;
-  } catch (error) {
-    if (sequence === lookupSequence) $('track-result').textContent = error.message;
-  }
-}
-
-function back(focus = true) {
-  ++lookupSequence;
-  $('tracking').hidden = true;
-  $('track-result').textContent = '';
-  $('workspace').hidden = false;
-  if (focus) $('title').focus();
-}
-
-function confirmAction(heading,body,label) {
-  const dialog = $('decision');
-  $('decision-title').textContent = heading;
-  $('decision-body').textContent = body;
-  $('decision-yes').textContent = label;
-  dialog.returnValue = '';
-  dialog.showModal();
-  return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'),{once:true}));
-}
 function tick() {
-  for (const item of document.querySelectorAll('[data-ready]')) {
-    const n = Math.max(0,Math.ceil((+item.dataset.ready - Date.now())/1000));
-    item.disabled = !!n || pendingCards.has(item.closest('article').dataset.code);
-    item.textContent = n ? 'Packing · ' + n + 's left' : 'Hand over to driver';
-    item.closest('article').querySelector('[data-packing-summary]').textContent = n ? 'Packing' : 'Ready for handover';
+  let completed = false;
+  document.querySelectorAll("[data-ready]").forEach((b) => {
+    const seconds = Math.max(
+      0,
+      Math.ceil((Number(b.dataset.ready) - Date.now()) / 1000),
+    );
+    if (!seconds && b.disabled) completed = true;
+    b.disabled = seconds > 0;
+    b.textContent = seconds
+      ? "Packing · " + seconds + "s remaining"
+      : "Hand over to driver";
+  });
+  return completed;
+}
+setInterval(() => {
+  if (tick()) draw();
+}, 500);
+async function refresh() {
+  if (!user.role) return;
+  const seq = ++revision;
+  const next = await request("state");
+  if (seq !== revision) return;
+  data = next;
+  if ($("stock"))
+    $("stock").textContent =
+      "Available inventory · " +
+      data.stock +
+      " kits" +
+      (data.stock < 5 ? " · Low stock" : "");
+  if ($("audit"))
+    $("audit").innerHTML =
+      "<h3>Recent stock adjustments</h3>" +
+      data.adjustments
+        .map(
+          (a) =>
+            "<p>" +
+            fmt(a.at) +
+            " · " +
+            esc(a.actor) +
+            " · " +
+            a.before +
+            " → " +
+            a.after +
+            " kits (+" +
+            a.quantity +
+            ")</p>",
+        )
+        .join("");
+  $("updated").textContent = "Updated " + fmt(Date.now());
+  draw();
+}
+function timeline(o) {
+  const active = stages.indexOf(o.status),
+    visited = new Set(o.events.map((e) => e.status));
+  return (
+    badge(o.status) +
+    "<p><code>" +
+    esc(o.code) +
+    '</code></p><p class="estimate">' +
+    eta(o) +
+    "</p><h2>" +
+    esc(o.events[0]?.label || "Shipment update") +
+    "</h2>" +
+    (o.route ? "<p>Demo route · " + esc(o.route) + "</p>" : "") +
+    '<ol class="steps">' +
+    stages
+      .map((s, i) => {
+        const current = i === active,
+          done = visited.has(s) || (active >= 0 && i < active);
+        return (
+          '<li class="' +
+          (current ? "current" : done ? "done" : "") +
+          '">' +
+          (current
+            ? "Current · "
+            : done
+              ? "✓ "
+              : o.status === "Cancelled"
+                ? "Stopped · "
+                : "Upcoming · ") +
+          s +
+          "</li>"
+        );
+      })
+      .join("") +
+    '</ol><h3>Shipment history</h3><ol class="history">' +
+    o.events
+      .map(
+        (e) =>
+          "<li><strong>" +
+          esc(e.label) +
+          "</strong><small>" +
+          fmt(e.at) +
+          " · " +
+          esc(e.status) +
+          "</small></li>",
+      )
+      .join("") +
+    "</ol>" +
+    (o.address
+      ? "<details><summary>Delivery details</summary><p>" +
+        [o.recipient, o.area, o.district, o.address, o.flat, o.contact]
+          .filter(Boolean)
+          .map(esc)
+          .join(" · ") +
+        "</p>" +
+        (typeof o.signature === "string" &&
+        o.signature.startsWith("data:image/png;base64,")
+          ? '<img style="max-width:100%" alt="Recipient signature" src="' +
+            esc(o.signature) +
+            '">'
+          : "") +
+        "</details>"
+      : "")
+  );
+}
+async function lookup(code, privateCard = false) {
+  const seq = ++view;
+  notice("");
+  $("workspace").hidden = true;
+  $("details").hidden = false;
+  $("details").innerHTML =
+    btn("back", "Back to workspace") +
+    '<article id="result" role="status">Looking up shipment…</article>';
+  try {
+    const o = await request(privateCard ? "detail" : "track", { code });
+    if (seq !== view) return;
+    $("result").innerHTML = timeline(o);
+  } catch (e) {
+    if (seq === view) $("result").textContent = e.message;
   }
 }
-setInterval(tick,500);
-const guard = async task => { try { await task(); } catch (error) { msg(error.message); } };
-
-$('lookup-form').onsubmit = event => {
-  event.preventDefault();
-  if (request) void lookup($('lookup').value.trim().toUpperCase());
+async function run(fn) {
+  try {
+    await fn();
+  } catch (e) {
+    notice(e.message);
+  }
+}
+async function busy(button, fn) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await fn();
+  } finally {
+    button.disabled = false;
+  }
+}
+$("lookupForm").onsubmit = (e) => {
+  e.preventDefault();
+  lookup($("lookup").value.trim().toUpperCase());
 };
-$('sample').onclick = () => guard(async () => {
-  const code = (await request('sample')).code;
-  $('lookup').value = code;
-  await lookup(code);
-});
-$('back').onclick = () => back();
-$('refresh').onclick = () => guard(refresh);
-window.addEventListener('focus', () => { if (request && role) void guard(refresh); });
-$('logout').onclick = () => guard(async () => {
-  await request('logout');
-  role = account = null;
-  back(false);
-  msg('');
-  workspace();
-});
-$('roles').onchange = () => guard(async () => {
-  ({role} = await request('login',{role:$('roles').value}));
-  msg('');
-  back(false);
-  workspace();
-  await refresh();
-});
-$('reset').onclick = () => guard(async () => {
-  if (!await confirmAction('Reset demo?','This clears the shipments and changes saved for this demo in this browser.','Reset demo')) return;
-  await request('reset');
-  back(false);
-  msg('Demo reset.');
-  await refresh();
-});
-$('filters').addEventListener('input',renderOrders);
-$('forms').addEventListener('change',event => {
-  if (event.target.name === 'district') $('localities').innerHTML =
-    (localities[event.target.value] || []).map(area => `<option value="${esc(area)}"></option>`).join('');
-});
-$('forms').addEventListener('invalid',event => {
-  const field = event.target.closest('label')?.querySelector('.field-error');
-  if (field) field.textContent = event.target.validationMessage;
-},true);
-$('forms').addEventListener('input',event => {
-  const field = event.target.closest('label')?.querySelector('.field-error');
-  if (field) field.textContent = '';
-});
-
-const requestIds = new WeakMap();
-$('forms').addEventListener('submit',event => {
-  event.preventDefault();
-  const form = event.target, cmd = form.dataset.cmd, submit = form.querySelector('button');
-  if (submit.disabled) return;
-  void guard(async () => {
-    submit.disabled = true;
-    try {
-      const data = Object.fromEntries(new FormData(form));
-      if (['create','restock'].includes(cmd)) {
-        const key = JSON.stringify(data);
-        if (requestIds.get(form)?.key !== key) requestIds.set(form,{key,id:crypto.randomUUID()});
-        data.requestId = requestIds.get(form).id;
-      }
-      const result = await request(cmd,data);
-      requestIds.delete(form);
-      if (cmd === 'login') {
-        role = result.role;
-        account = result.id;
-        workspace();
-        msg('');
-      } else if (cmd === 'create') {
-        if (result.reason === 'shortage') {
-          const text = 'Requested ' + result.quantity + ' kits · ' + result.available + ' available.';
-          form.elements.quantity.closest('label').querySelector('.field-error').textContent = text;
-          msg('Order cancelled — insufficient stock. ' + text + ' ' + result.code);
-        } else {
-          form.reset();
-          msg('Shipment created · ' + result.code + ' ');
-          $('msg').insertAdjacentHTML('beforeend', `<button type="button" data-action="copy" data-copy="${esc(result.code)}">Copy tracking number</button>`);
-        }
-      } else msg('Stock updated · ' + result.before + ' → ' + result.after + ' kits.');
-      await refresh();
-    } catch (error) {
-      if (cmd === 'create' && form.elements.payment?.value === 'declined') {
-        form.elements.payment.closest('label').querySelector('.field-error').textContent = error.message;
-      }
-      throw error;
-    } finally {
-      submit.disabled = false;
-    }
-  });
-});
-
-document.addEventListener('click',event => {
-  const target = event.target.closest('button');
-  if (!target) return;
-  if (target.id === 'clear-filters') {
-    $('filter-query').value = $('filter-status').value = '';
-    renderOrders();
-    $('filter-query').focus();
-    return;
+document.addEventListener("input", (e) => {
+  const f = e.target.form;
+  if (f?.dataset.cmd === "pack")
+    drafts.set(
+      f.closest("article").dataset.code,
+      Object.fromEntries(new FormData(f)),
+    );
+  if (f?.dataset.cmd === "create" || f?.dataset.cmd === "restock") {
+    delete f.dataset.requestId;
+    f.querySelectorAll(".error").forEach((x) => (x.textContent = ""));
   }
-  const cmd = target.dataset.action, parent = target.closest('article'), code = parent?.dataset.code || target.dataset.copy;
+  if (["query", "filter"].includes(e.target.id)) draw();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "role")
+    run(async () => {
+      user = await request("login", { account: e.target.value });
+      notice("");
+      setup();
+      await refresh();
+    });
+});
+document.addEventListener("submit", (e) => {
+  const f = e.target,
+    cmd = f.dataset.cmd;
   if (!cmd) return;
-  void guard(async () => {
-    if (cmd === 'copy') {
-      try { await navigator.clipboard.writeText(code); msg('Tracking number copied · ' + code); }
-      catch { msg('Tracking number · ' + code); $('lookup').value = code; $('lookup').select(); }
+  e.preventDefault();
+  run(() =>
+    busy(f.querySelector("button"), async () => {
+      const p = Object.fromEntries(new FormData(f));
+      if (["create", "restock"].includes(cmd))
+        p.requestId = f.dataset.requestId ||= crypto.randomUUID();
+      if (cmd === "pack") p.code = f.closest("article").dataset.code;
+      let r;
+      try {
+        r = await request(cmd, p);
+      } catch (err) {
+        if (cmd === "create" && p.payment === "declined")
+          f.querySelector("[data-payment-error]").textContent = err.message;
+        throw err;
+      }
+      delete f.dataset.requestId;
+      if (cmd === "login") {
+        user = r;
+        setup();
+        notice("Signed in.");
+      }
+      if (cmd === "pack") {
+        drafts.delete(p.code);
+        notice("Packing started.");
+      }
+      if (cmd === "restock") {
+        notice("Stock updated: " + r.before + " → " + r.after + " kits.");
+        f.reset();
+      }
+      if (cmd === "create") {
+        if (r.status === "Cancelled") {
+          const reason =
+            "Order cancelled — insufficient stock. Requested " +
+            r.requested +
+            " kits; " +
+            r.available +
+            " available.";
+          notice(reason);
+          f.querySelector("[data-quantity-error]").textContent = reason;
+        } else {
+          notice("Shipment created · " + r.code + " ");
+          const copy = document.createElement("button");
+          copy.dataset.act = "copy";
+          copy.dataset.code = r.code;
+          copy.textContent = "Copy tracking number";
+          $("notice").append(copy);
+          f.reset();
+        }
+      }
+      await refresh();
+    }),
+  );
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  run(async () => {
+    const cmd = b.dataset.act,
+      code = b.dataset.code || b.closest("article")?.dataset.code;
+    const o = data.orders.find((x) => x.code === code);
+    if (cmd === "back") {
+      ++view;
+      $("workspace").hidden = false;
+      $("details").hidden = true;
+      await refresh();
+      $("lookup").focus();
       return;
     }
-    if (cmd === 'details') {
-      if (opened.has(code)) opened.delete(code); else opened.add(code);
-      renderOrders();
-      $('shipments').querySelector(`[data-code="${code}"] [data-action="details"]`)?.focus();
+    if (cmd === "refresh") {
+      await refresh();
       return;
     }
-    if (cmd === 'proof') {
-      const {signature} = await request('proof',{code});
-      parent.querySelector('.proof').innerHTML = signature && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature)
-        ? '<img alt="Recipient signature" src="' + esc(signature) + '">' : '<p>No signature available.</p>';
+    if (cmd === "clearFilters") {
+      $("query").value = "";
+      $("filter").selectedIndex = 0;
+      draw();
       return;
     }
-    if (cmd === 'sign') {
-      signing = code;
+    if (cmd === "detail") {
+      await lookup(code, true);
+      return;
+    }
+    if (cmd === "copy") {
+      await navigator.clipboard.writeText(code);
+      notice("Tracking number copied.");
+      return;
+    }
+    if (cmd === "sample") {
+      const sample = await request("sample");
+      $("lookup").value = sample.code;
+      await lookup(sample.code);
+      return;
+    }
+    if (cmd === "logout") {
+      await request("logout");
+      user = {};
+      notice("Signed out.");
+      setup();
+      return;
+    }
+    if (cmd === "sign") {
+      signCode = code;
+      signOpener = b;
       clearPad();
-      $('sign-error').textContent = '';
-      $('sign').showModal();
+      $("sign").showModal();
       return;
     }
-    if (pendingCards.has(code)) return;
-    const order = model.orders.find(item => item.code === code);
-    const data = {code};
-    for (const field of parent.querySelectorAll('[name]')) data[field.name] = field.value;
-    if (cmd === 'pack' && !parent.querySelector('[name="zone"]').reportValidity()) return;
-    if (cmd === 'cancel') {
-      if (!await confirmAction('Cancel shipment?',code + ' · ' + order.status + ' · ' + order.quantity + ' kits will return to inventory.','Cancel order')) return;
-      data.expectedStatus = order.status;
-    }
-    if (cmd === 'delay' && !await confirmAction('Report delivery delay?', 'Add 10 minutes to the delivery estimate for ' + code + '.', 'Report delay')) return;
-    pendingCards.add(code);
-    for (const item of parent.querySelectorAll('button')) item.disabled = true;
-    try {
-      const result = await request(cmd,data);
-      msg(result.outcome === 'waiting' ? 'Waiting for vehicle. VAN-01 is busy. Try again after the current shipment is completed or cancelled.'
-        : result.outcome === 'assigned' ? 'Vehicle assigned · VAN-01 · Driver'
-          : cmd === 'delay' ? 'Delay reported · New ETA ' + time(result.eta)
-            : cmd === 'cancel' ? 'Order cancelled · ' + result.released + ' kits returned.'
-              : 'Shipment updated.');
-    } finally {
-      pendingCards.delete(code);
-      const current = $('shipments').querySelector(`[data-code="${CSS.escape(code)}"]`);
-      for (const item of current?.querySelectorAll('button') || []) item.disabled = false;
-      tick();
-    }
-    await refresh();
+    if (
+      cmd === "cancel" &&
+      !confirm(
+        "Cancel " +
+          code +
+          "? Current status: " +
+          o.status +
+          ". This will return " +
+          o.quantity +
+          " kits to inventory.",
+      )
+    )
+      return;
+    if (
+      cmd === "delay" &&
+      !confirm("Report a 10-minute delay and update the estimated arrival?")
+    )
+      return;
+    if (
+      cmd === "reset" &&
+      !confirm("Reset all demo shipments in this browser?")
+    )
+      return;
+    await busy(b, async () => {
+      const r = await request(cmd, { code });
+      if (cmd === "reset") {
+        setup();
+        notice("Demo reset.");
+      } else
+        notice(
+          r.waiting
+            ? "Waiting for vehicle. VAN-01 is busy. Retry after delivery or cancellation."
+            : {
+                assign: "VAN-01 assigned to driver.",
+                approve: "Shipment approved.",
+                dispatch: "Handed to driver.",
+                cancel: "Order cancelled. Reserved stock returned.",
+                delay: "Delay recorded. Updated ETA: " + fmt(r.eta),
+              }[cmd],
+        );
+      await refresh();
+    });
   });
 });
-
-const pad = $('pad'), ctx = pad.getContext('2d');
+const pad = $("pad"),
+  ctx = pad.getContext("2d");
 function clearPad() {
-  ctx.clearRect(0,0,pad.width,pad.height);
+  ctx.clearRect(0, 0, pad.width, pad.height);
   ink = false;
-  $('confirm').disabled = true;
+  drawing = false;
+  $("confirm").disabled = true;
+  $("signError").textContent = "";
 }
-function point(event) {
-  const rect = pad.getBoundingClientRect();
-  return [(event.clientX - rect.left) * pad.width / rect.width,(event.clientY - rect.top) * pad.height / rect.height];
+function point(e) {
+  const r = pad.getBoundingClientRect();
+  return [
+    ((e.clientX - r.left) * pad.width) / r.width,
+    ((e.clientY - r.top) * pad.height) / r.height,
+  ];
 }
-pad.onpointerdown = event => {
-  if (submittingSignature) return;
-  pad.setPointerCapture(event.pointerId);
+pad.onpointerdown = (e) => {
+  pad.setPointerCapture(e.pointerId);
   drawing = true;
   ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(...point(event));
+  ctx.moveTo(...point(e));
 };
-pad.onpointermove = event => {
-  if (!drawing || submittingSignature) return;
-  ctx.lineTo(...point(event));
-  ctx.stroke();
-  ink = true;
-  $('confirm').disabled = false;
-};
-pad.onpointerup = pad.onpointercancel = () => { drawing = false; };
-$('clear').onclick = clearPad;
-$('sign').addEventListener('cancel',event => { if (submittingSignature) event.preventDefault(); });
-$('sign').addEventListener('close',() => {
-  $('shipments').querySelector(`[data-code="${signing}"] [data-action="sign"]`)?.focus();
-});
-$('confirm').onclick = async () => {
-  if (!ink || submittingSignature) return;
-  submittingSignature = true;
-  $('confirm').disabled = $('clear').disabled = $('close-sign').disabled = true;
-  $('sign-error').textContent = '';
-  try {
-    await request('deliver',{code:signing,signature:pad.toDataURL()});
-    $('sign').close();
-    msg('Delivery confirmed.');
-    await guard(refresh);
-    $('title').focus();
-  } catch (error) {
-    $('sign-error').textContent = error.message;
-  } finally {
-    submittingSignature = false;
-    $('confirm').disabled = !ink;
-    $('clear').disabled = $('close-sign').disabled = false;
+pad.onpointermove = (e) => {
+  if (drawing) {
+    ctx.lineTo(...point(e));
+    ctx.stroke();
+    ink = true;
+    $("confirm").disabled = false;
   }
 };
-
-void guard(async () => {
-  demoMode = (await (await fetch('./runtime.json')).json()).mode === 'demo';
-  request = demoMode ? await (await import('./demo.js')).demo() : async (cmd,p = {}) => {
-    const response = await fetch('./api/' + cmd,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || 'Request failed.');
-    return data;
-  };
-  $('role-picker').hidden = $('sample').hidden = $('reset').hidden = !demoMode;
-  $('roles').innerHTML = roles.map(value => `<option value="${value}">${title(value)}</option>`).join('');
-  $('mode').textContent = demoMode ? 'Teacher demo · Assign in Operations, pack in Warehouse, sign in Driver, then check in Customer.'
-    : 'Shared Server · Your account controls which shipments you can access.';
-  ({role,id:account} = await request('session'));
-  workspace();
+pad.onpointerup = pad.onpointercancel = () => (drawing = false);
+$("close").onclick = () => $("sign").close();
+$("clear").onclick = clearPad;
+$("sign").onclose = () => {
+  (signOpener?.isConnected ? signOpener : $("query"))?.focus();
+};
+$("confirm").onclick = () =>
+  busy($("confirm"), async () => {
+    try {
+      if (!ink) throw Error("Sign inside the box first.");
+      await request("deliver", { code: signCode, signature: pad.toDataURL() });
+      $("sign").close();
+      notice("Delivery confirmed.");
+      await refresh();
+      $("query")?.focus();
+    } catch (e) {
+      $("signError").textContent = e.message;
+    }
+  });
+window.addEventListener("focus", () => run(refresh));
+run(async () => {
+  demo = (await (await fetch("runtime.json")).json()).mode === "demo";
+  request = demo
+    ? await (await import("./demo.js")).demo()
+    : async (cmd, p = {}) => {
+        const res = await fetch("/api/" + cmd, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(p),
+        });
+        const result = await res.json();
+        if (!res.ok) throw Error(result.error || "Request failed.");
+        return result;
+      };
+  user = await request("session");
+  setup();
   await refresh();
 });

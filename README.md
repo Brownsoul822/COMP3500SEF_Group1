@@ -1,9 +1,11 @@
 # LogiTrack — Logistics Management System (COMP3500SEF Group 1)
 
-## LogiTrack Interactive Teacher Demo
+## LogiTrack classroom edition
 
-- [Open the live demo](https://logitrack-comp3500-group1-demo.brownsoul.chatgpt.site)
-- [View the source code and setup guide](./LogiTrack/)
+- [Open the browser-only teacher demo (earlier edition; no sign-in)](https://logitrack-comp3500-group1-demo.brownsoul.chatgpt.site)
+- [View the LogiTrack 3.0.0 source code and setup guide](./LogiTrack/)
+
+The classroom edition runs locally with SQLite and is separate from the original MongoDB project below.
 
 A full-stack web-based logistics, inventory, and parcel tracking system built with **Node.js**, **Express**, **MongoDB Atlas (Mongoose)**, and **Tailwind CSS**.
 
