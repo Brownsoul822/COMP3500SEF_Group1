@@ -24,14 +24,15 @@ Verify your installed versions in Terminal / Command Prompt:
 ```bash
 node -v
 git -v
-···
+
 
 ## Quick Start & Verification
 
 ### 1. Clone the Repository
-```git clone https://github.com/napagap/COMP3500SEF_Group1.git
+```bash
+git clone https://github.com/napagap/COMP3500SEF_Group1.git
 cd COMP3500SEF_Group1
-```
+
 ### 2. Install Dependencies
 ```npm ci
 
